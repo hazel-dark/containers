@@ -149,9 +149,7 @@ public static class SiloDescriptionXml
                 NestingMode = ReadChoice(attributes.GetValueOrDefault("nesting"), "inner", "outer"),
             };
 
-            ReadChildren(
-                new Child("layer", () => layers.Add(ReadFileSystemLayer()), isRepeated: true),
-                new Child("bindings", () => bindings.Add(ReadBindings()), isRepeated: true));
+            ReadChildren(new Child("layer", () => layers.Add(ReadFileSystemLayer()), isRepeated: true), new Child("bindings", () => bindings.Add(ReadBindings()), isRepeated: true));
 
             return new FileSystemConfiguration { Wci = wci with { Layers = layers.ToArray() }, Batches = bindings.ToArray() };
         }
@@ -170,9 +168,7 @@ public static class SiloDescriptionXml
 
             var path = "";
             var roots = new List<string>();
-            ReadChildren(
-                new Child("filepath", () => path = ReadText()),
-                new Child("bindingroots", () => roots.Add(ReadText()), isRepeated: true));
+            ReadChildren(new Child("filepath", () => path = ReadText()), new Child("bindingroots", () => roots.Add(ReadText()), isRepeated: true));
 
             return new BindBatch(path) { Exceptions = roots.ToArray() };
         }
@@ -200,9 +196,7 @@ public static class SiloDescriptionXml
             var directories = new List<ObjectDirectory>();
             var links = new List<ObjectSymlink>();
             var shadow = ReadChoice(attributes.GetValueOrDefault("shadow"), "false", "true", "ifexists") != 0;
-            ReadChildren(
-                new Child("objdir", () => directories.Add(ReadDirectory()), isRepeated: true),
-                new Child("symlink", () => links.Add(ReadObjectLink()), isRepeated: true));
+            ReadChildren(new Child("objdir", () => directories.Add(ReadDirectory()), isRepeated: true), new Child("symlink", () => links.Add(ReadObjectLink()), isRepeated: true));
 
             return new ObjectNamespaceConfiguration { ShadowRoot = shadow, Directories = directories.ToArray(), Symlinks = links.ToArray() };
         }
@@ -218,9 +212,7 @@ public static class SiloDescriptionXml
                 Shadow = (DirectoryShadow)ReadChoice(attributes.GetValueOrDefault("shadow"), "false", "true", "ifexists"),
             };
 
-            ReadChildren(
-                new Child("objdir", () => directories.Add(ReadDirectory()), isRepeated: true),
-                new Child("symlink", () => links.Add(ReadObjectLink()), isRepeated: true));
+            ReadChildren(new Child("objdir", () => directories.Add(ReadDirectory()), isRepeated: true), new Child("symlink", () => links.Add(ReadObjectLink()), isRepeated: true));
 
             return directory with { Directories = directories.ToArray(), Symlinks = links.ToArray() };
         }
@@ -242,6 +234,7 @@ public static class SiloDescriptionXml
         private RegistryConfiguration ReadRegistry()
         {
             ReadAttributes();
+
             var symlinks = new List<RegistrySymlink>();
             var redirections = new List<RegistryRedirection>();
             var stacks = new List<RegistryHiveStack>();
@@ -299,6 +292,7 @@ public static class SiloDescriptionXml
         {
             var attributes = ReadAttributes("hosthive", "filepath", "identifier", "readonly", "immutable", "inherittrustclass", "trustedhive", "writethrough");
             ulong fileToken = 0;
+
             var hive = new RegistryHive
             {
                 ExistingPath = attributes.GetValueOrDefault("hosthive"),
@@ -324,9 +318,7 @@ public static class SiloDescriptionXml
                 SecurityDescriptorSource = attributes.GetValueOrDefault("clonesd"),
                 Volatile = ReadBoolean(attributes.GetValueOrDefault("volatile")),
             };
-            ReadChildren(
-                new Child("mkkey", () => keys.Add(ReadRegistryKey()), isRepeated: true),
-                new Child("mkvalue", () => values.Add(ReadRegistryValue()), isRepeated: true));
+            ReadChildren(new Child("mkkey", () => keys.Add(ReadRegistryKey()), isRepeated: true), new Child("mkvalue", () => values.Add(ReadRegistryValue()), isRepeated: true));
 
             return key with { Keys = keys.ToArray(), Values = values.ToArray() };
         }
@@ -344,6 +336,7 @@ public static class SiloDescriptionXml
             var name = attributes.GetValueOrDefault("name", "");
             var multiString = attributes.GetValueOrDefault("data_multistring");
             uint? dword = attributes.TryGetValue("data_dword", out var number) ? ReadUInt32(number) : null;
+
             var text = attributes.GetValueOrDefault("data_string");
             var binary = attributes.TryGetValue("data_binary", out var hex) ? ReadHex(hex) : null;
             ReadChildren();
@@ -468,11 +461,13 @@ public static class SiloDescriptionXml
                         }
 
                         break;
+
                     case XmlNodeType.Comment:
                     case XmlNodeType.Whitespace:
                     case XmlNodeType.SignificantWhitespace:
                     case XmlNodeType.XmlDeclaration:
                         break;
+
                     default:
                         Report($"unexpected {reader.NodeType} in an object element");
                         return;
@@ -494,10 +489,13 @@ public static class SiloDescriptionXml
                     case XmlNodeType.CDATA:
                         text.Append(reader.Value);
                         break;
+
                     case XmlNodeType.Comment:
                         break;
+
                     default:
                         Report($"unexpected {reader.NodeType} in a scalar element");
+
                         // The field handler returns at the offending node. Its
                         // enclosing object reader performs the next Read.
                         return "";
@@ -524,11 +522,11 @@ public static class SiloDescriptionXml
             var read = reader.Read();
             if (read && reader.NodeType == XmlNodeType.Element && reader.Depth >= MaximumElementDepth)
                 SiloException.CheckHResult((int)XmlError.SC_E_MAXELEMENTDEPTH, "Read silo description XML");
+
             return read;
         }
 
-        private bool ReadBoolean(string? value, bool defaultValue = false) =>
-            value is null ? defaultValue : ReadChoice(value, "false", "true") == 1;
+        private bool ReadBoolean(string? value, bool defaultValue = false) => value is null ? defaultValue : ReadChoice(value, "false", "true") == 1;
 
         private uint ReadChoice(string? value, params string[] choices)
         {
@@ -563,7 +561,7 @@ public static class SiloDescriptionXml
             if (!digits.IsEmpty && (digits[0] is '+' or '-'))
                 digits = digits[1..];
 
-            uint radix = 10;
+            var radix = 10U;
             if (!digits.IsEmpty && IntegerDigit(digits[0]) == 0)
             {
                 radix = 8;
@@ -580,7 +578,7 @@ public static class SiloDescriptionXml
                 return 0;
             }
 
-            ulong number = 0;
+            var number = 0UL;
             var overflow = false;
             foreach (var c in digits)
             {
@@ -615,8 +613,7 @@ public static class SiloDescriptionXml
         private byte[] ReadHex(string value)
         {
             var bytes = new byte[value.Length / 2];
-            if (value.Length % 2 == 0 &&
-                Convert.FromHexString(value, bytes, out _, out _) == OperationStatus.Done)
+            if (value.Length % 2 == 0 && Convert.FromHexString(value, bytes, out _, out _) == OperationStatus.Done)
                 return bytes;
 
             Report("invalid hexadecimal binary value");

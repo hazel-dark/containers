@@ -10,6 +10,7 @@ internal sealed unsafe partial class NativeApi
     public nint Launch(JobSafeHandle job, string command, uint flags)
     {
         nuint length = NativeJobConstants.SingleProcThreadAttributeListSize;
+
         var attributes = stackalloc byte[NativeJobConstants.SingleProcThreadAttributeListSize];
         var list = new LPPROC_THREAD_ATTRIBUTE_LIST(attributes);
         CheckBool(PInvoke.InitializeProcThreadAttributeList(list, 1, 0, &length).Value, "InitializeProcThreadAttributeList");

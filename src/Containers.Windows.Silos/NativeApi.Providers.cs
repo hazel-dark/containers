@@ -62,6 +62,7 @@ internal sealed unsafe partial class NativeApi
     public void SetupMounts(JobSafeHandle job, IReadOnlyList<DriveMapping> mounts)
     {
         const uint mountAccess = (uint)(GENERIC_ACCESS_RIGHTS.GENERIC_READ | GENERIC_ACCESS_RIGHTS.GENERIC_WRITE);
+
         var jobHandle = new HANDLE(job.DangerousGetHandle());
         using (var host = _platform.OpenDevice(@"\\.\MountPointManager", mountAccess, WcMountManagerTemplateHandle))
             Ioctl(host, IoctlMountMgrSiloArrival, jobHandle.AsBytes());
@@ -119,6 +120,7 @@ internal sealed unsafe partial class NativeApi
         using var device = _platform.OpenDevice(@"\\?\" + GetObjectRoot(job) + @"\Device\NamedPipe", (uint)GENERIC_ACCESS_RIGHTS.GENERIC_WRITE, 0);
 
         Span<byte> stackBuffer = stackalloc byte[256];
+
         var maximumNameLength = (ushort.MaxValue - sizeof(FILE_PIPE_CREATE_SYMLINK_INPUT)) / sizeof(char);
         foreach (var pipe in pipes)
         {
@@ -158,7 +160,6 @@ internal sealed unsafe partial class NativeApi
                 NativeMethods.InitializeCompartmentEntry(p);
         }
 
-        internal virtual int FsControl(SafeFileHandle handle, uint code, Span<byte> input)
-            => Wdk.NtFsControlFile(handle, null, null, null, out _, code, input);
+        internal virtual int FsControl(SafeFileHandle handle, uint code, Span<byte> input) => Wdk.NtFsControlFile(handle, null, null, null, out _, code, input);
     }
 }

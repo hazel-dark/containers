@@ -25,12 +25,14 @@ internal sealed unsafe partial class NativeApi : ISiloApi
             job.Dispose();
             SiloException.CheckNt(status, "NtCreateJobObject");
         }
+
         return job;
     }
 
     private void Close(nint handle)
     {
-        if (handle != 0 && handle != -1) _platform.Close(handle);
+        if (handle != 0 && handle != -1)
+            _platform.Close(handle);
     }
 
     public int SetJob(JobSafeHandle job, int informationClass, Span<byte> data)
@@ -57,6 +59,7 @@ internal sealed unsafe partial class NativeApi : ISiloApi
 
             // JobObjectSiloSystemRoot requires its information buffer to be 16-byte aligned.
             const nuint alignmentMask = 15;
+
             var storage = stackalloc byte[sizeof(UNICODE_STRING) + (int)alignmentMask];
             var name = (UNICODE_STRING*)(((nuint)storage + alignmentMask) & ~alignmentMask);
             *name = NativeBuffer.UnicodeString(p, terminator < 0 ? root.Length : terminator);
@@ -77,6 +80,7 @@ internal sealed unsafe partial class NativeApi : ISiloApi
     public void RegisterServer(JobSafeHandle job)
     {
         const GENERIC_ACCESS_RIGHTS access = GENERIC_ACCESS_RIGHTS.GENERIC_READ | GENERIC_ACCESS_RIGHTS.GENERIC_WRITE;
+
         using var dam = PInvoke.CreateFile(@"\\.\DamCtrl", (uint)access, 0, null, FILE_CREATION_DISPOSITION.OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_NORMAL);
         var jobValue = job.DangerousGetHandle();
         if (dam.DangerousGetHandle() == -1)
@@ -110,6 +114,7 @@ internal sealed unsafe partial class NativeApi : ISiloApi
     public bool IsServer(JobSafeHandle job)
     {
         SERVERSILO_BASIC_INFORMATION info = default;
+
         // Server 2022 takes the prefix ending immediately before ContainerBuildNumber.
         var status = QueryJob(job, NativeJobConstants.JobObjectServerSiloBasicInformation, info.AsBytes()[..NativeJobConstants.ServerSiloBasicInformationSize]);
         if (status == NTSTATUS.STATUS_JOB_NO_CONTAINER)
@@ -122,6 +127,7 @@ internal sealed unsafe partial class NativeApi : ISiloApi
     public string GetObjectRoot(JobSafeHandle job)
     {
         Span<byte> initial = stackalloc byte[NativeJobConstants.SiloObjectRootInitialBufferSize];
+
         var size = initial.Length;
         while (true)
         {
@@ -130,16 +136,16 @@ internal sealed unsafe partial class NativeApi : ISiloApi
             fixed (byte* p = data.Span)
             {
                 uint returned;
+
                 var status = _platform.QueryJob(job, NativeJobConstants.JobObjectSiloRootDirectory, p, (uint)size, &returned);
                 if (status == NTSTATUS.STATUS_BUFFER_TOO_SMALL)
                 {
-                    size = size == initial.Length
-                        ? NativeJobConstants.SiloObjectRootRetryBufferSize
-                        : checked(size * 2);
+                    size = size == initial.Length ? NativeJobConstants.SiloObjectRootRetryBufferSize : checked(size * 2);
                     continue;
                 }
 
                 SiloException.CheckNt(status, "QuerySiloObjectRootDirectory");
+
                 var path = ((SiloObjectRootDirectory*)p)->Path;
                 return new string(path.Buffer, 0, path.Length / sizeof(char));
             }
@@ -175,11 +181,9 @@ internal sealed unsafe partial class NativeApi : ISiloApi
     {
         internal virtual void Close(nint handle) => Wdk.NtClose((HANDLE)handle);
 
-        internal virtual int SetJob(JobSafeHandle job, int informationClass, void* data, uint length)
-            => NativeMethods.NtSetInformationJobObject(job, informationClass, data, length);
+        internal virtual int SetJob(JobSafeHandle job, int informationClass, void* data, uint length) => NativeMethods.NtSetInformationJobObject(job, informationClass, data, length);
 
-        internal virtual int QueryJob(JobSafeHandle job, int informationClass, void* data, uint length, uint* returned)
-            => NativeMethods.NtQueryInformationJobObject(job, informationClass, data, length, returned);
+        internal virtual int QueryJob(JobSafeHandle job, int informationClass, void* data, uint length, uint* returned) => NativeMethods.NtQueryInformationJobObject(job, informationClass, data, length, returned);
 
         internal virtual SafeFileHandle OpenDevice(string name, uint access, nint templateHandle)
         {
@@ -196,7 +200,6 @@ internal sealed unsafe partial class NativeApi : ISiloApi
             return handle;
         }
 
-        internal virtual int DeviceControl(SafeFileHandle handle, uint code, ReadOnlySpan<byte> input, Span<byte> output)
-            => PInvoke.DeviceIoControl(handle, code, input, output, out _, null) ? 0 : GetLastErrorOrDefault();
+        internal virtual int DeviceControl(SafeFileHandle handle, uint code, ReadOnlySpan<byte> input, Span<byte> output) => PInvoke.DeviceIoControl(handle, code, input, output, out _, null) ? 0 : GetLastErrorOrDefault();
     }
 }

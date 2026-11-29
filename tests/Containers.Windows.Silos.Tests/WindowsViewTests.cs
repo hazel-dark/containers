@@ -36,8 +36,7 @@ public sealed partial class WindowsViewTests
                 Skip = $"Requires a Windows x64 test host at build {SiloPlatform.MinimumBuild} or later.";
             else if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(ScratchVariable)))
                 Skip = "Set WC_SILO_TEST_SCRATCH to an existing directory on the Windows test volume.";
-            else if (checkNamespace && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(NamespaceVariable)) &&
-                Process.GetCurrentProcess().SessionId != 0)
+            else if (checkNamespace && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(NamespaceVariable)) && Process.GetCurrentProcess().SessionId != 0)
                 Skip = "The inline private Global candidate requires session 0. Supply WC_SILO_TEST_NAMESPACE_XML for another session.";
         }
     }
@@ -49,20 +48,23 @@ public sealed partial class WindowsViewTests
     public void ChildUsesPrivateGlobalMutexAndOverriddenFile() => CheckViews(checkNamespace: true);
 
     [WindowsViewFact(false)]
-    public void RepeatedCleanupPreservesLiveJobFileBinding() =>
-        CheckViews(checkNamespace: false, cleanupWhileChildIsRunning: true);
+    public void RepeatedCleanupPreservesLiveJobFileBinding() => CheckViews(checkNamespace: false, cleanupWhileChildIsRunning: true);
 
     private static void CheckViews(bool checkNamespace, bool cleanupWhileChildIsRunning = false)
     {
         Assert.True(OperatingSystem.IsWindowsVersionAtLeast(10, 0, SiloPlatform.MinimumBuild) && RuntimeInformation.ProcessArchitecture == Architecture.X64,
             "Requires an explicitly opted-in Windows Server 2022 x64 host; Linux builds are not Windows execution evidence.");
+
         var scratch = Environment.GetEnvironmentVariable(ScratchVariable)!;
         Assert.True(Directory.Exists(scratch), scratch);
+
         var namespaceOverride = Environment.GetEnvironmentVariable(NamespaceVariable);
         if (checkNamespace && string.IsNullOrEmpty(namespaceOverride))
             Assert.Equal(0, Process.GetCurrentProcess().SessionId);
+
         var root = Path.Combine(scratch, "wc-view-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+
         try
         {
             var view = Directory.CreateDirectory(Path.Combine(root, "view")).FullName;
@@ -76,32 +78,34 @@ public sealed partial class WindowsViewTests
             File.WriteAllText(file, hostMarker);
             File.WriteAllText(target, childMarker);
             File.WriteAllText(neighbor, neighborMarker);
+
             // A directory-wide mapping would expose this decoy instead of the host neighbor.
             var decoy = Path.Combine(backing, "neighbor.txt");
             File.WriteAllText(decoy, "wrong-directory-view");
-            var config = checkNamespace
-                ? SiloDescriptionXml.Parse(string.IsNullOrEmpty(namespaceOverride) ? DefaultNamespaceXml : File.ReadAllText(namespaceOverride))
-                : new SiloDescription();
+
+            var config = checkNamespace ? SiloDescriptionXml.Parse(string.IsNullOrEmpty(namespaceOverride) ? DefaultNamespaceXml : File.ReadAllText(namespaceOverride)) : new SiloDescription();
             var fs = config.FileSystem ?? new FileSystemConfiguration();
+
             // Exactly one literal FILE-to-FILE mapping is added; no directory or wildcard mapping.
             config = config with { FileSystem = fs with { Bindings = [.. fs.Bindings, new BindMapping(file, target)] } };
+
             var mutexName = @"Global\wc-view-" + Guid.NewGuid().ToString("N") + "-host";
             var childMutexName = @"Global\wc-view-" + Guid.NewGuid().ToString("N") + "-child";
             using var hostMutex = CreateNewMutex(mutexName);
             AssertMutexOpens(mutexName);
             AssertMutexMissing(childMutexName);
+
             var ready = Path.Combine(root, "ready.txt");
             var release = Path.Combine(root, "release.txt");
             var failure = Path.Combine(root, "failure.txt");
             using var silo = WindowsSilo.Create(config);
-            var script = "$ErrorActionPreference='Stop'; $env:TMP=" + Quote(root) + "; $env:TEMP=" + Quote(root) +
-                "; $env:TMPDIR=" + Quote(root) + "; try { Add-Type -TypeDefinition " + Quote(ChildProbeSource()) +
-                "; [WcViewProbe]::Run(" + string.Join(",", new[] { file, neighbor, childMarker, neighborMarker,
-                    mutexName, childMutexName, ready, release }.Select(Quote)) + "," + (checkNamespace ? "$true" : "$false") +
+            var script = "$ErrorActionPreference='Stop'; $env:TMP=" + Quote(root) + "; $env:TEMP=" + Quote(root) + "; $env:TMPDIR=" + Quote(root) + "; try { Add-Type -TypeDefinition " + Quote(ChildProbeSource()) +
+                "; [WcViewProbe]::Run(" + string.Join(",", new[] { file, neighbor, childMarker, neighborMarker, mutexName, childMutexName, ready, release }.Select(Quote)) + "," + (checkNamespace ? "$true" : "$false") +
                 "); exit 0 } catch { [IO.File]::WriteAllText(" + Quote(failure) + ",$_.Exception.ToString()); exit 1 }";
             var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
             var shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             using var child = silo.LaunchApplication($"\"{shell}\" -NoProfile -NonInteractive -EncodedCommand {encoded}");
+
             try
             {
                 var timer = Stopwatch.StartNew();
@@ -115,8 +119,8 @@ public sealed partial class WindowsViewTests
                     if (readinessWait != WAIT_EVENT.WAIT_TIMEOUT)
                         break;
                 }
-                var diagnostics = File.Exists(failure) ? File.ReadAllText(failure) :
-                    $"Child did not publish readiness. Wait={readinessWait}; Win32={readinessError}.";
+
+                var diagnostics = File.Exists(failure) ? File.ReadAllText(failure) : $"Child did not publish readiness. Wait={readinessWait}; Win32={readinessError}.";
                 Assert.True(File.Exists(ready), diagnostics);
                 Assert.Equal(childMarker, File.ReadAllText(ready));
                 Assert.Equal(WAIT_EVENT.WAIT_TIMEOUT, WaitForSingleObject(child, 0));
@@ -125,13 +129,17 @@ public sealed partial class WindowsViewTests
                     // The child holds both its private same-name host mutex and a child-only
                     // mutex. Missing alone is insufficient: create/open host counterparts too.
                     AssertMutexMissing(childMutexName);
+
                     using var counterpart = CreateNewMutex(childMutexName);
                     AssertMutexOpens(childMutexName);
                     AssertMutexOpens(mutexName);
                     Assert.Equal(WAIT_EVENT.WAIT_TIMEOUT, WaitForSingleObject(child, 0));
                 }
                 else
+                {
                     AssertMutexOpens(childMutexName); // Host/child visibility control without a private namespace.
+                }
+
                 Assert.Equal(hostMarker, File.ReadAllText(file));
                 Assert.Equal(childMarker, File.ReadAllText(target));
                 Assert.Equal(neighborMarker, File.ReadAllText(neighbor));
@@ -144,11 +152,14 @@ public sealed partial class WindowsViewTests
                     silo.Cleanup("");
                     Assert.Equal(id, silo.Identifier);
                 }
+
                 File.WriteAllText(release, hostMarker);
+
                 var wait = WaitForSingleObject(child, 30_000);
                 var waitError = Marshal.GetLastPInvokeError();
                 diagnostics = File.Exists(failure) ? File.ReadAllText(failure) : "No child exception was recorded.";
                 Assert.True(wait == WAIT_EVENT.WAIT_OBJECT_0, $"Child wait: {wait}; Win32={waitError}. {diagnostics}");
+
                 var gotExitCode = GetExitCodeProcess(child, out var exitCode);
                 var exitError = Marshal.GetLastPInvokeError();
                 Assert.True(gotExitCode, $"GetExitCodeProcess failed: Win32={exitError}.");
@@ -164,20 +175,28 @@ public sealed partial class WindowsViewTests
                 }
             }
         }
-        finally { Directory.Delete(root, recursive: true); }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static SafeWaitHandle CreateNewMutex(string name)
     {
         var handle = CreateMutexW(0, false, name);
         var error = Marshal.GetLastPInvokeError();
+
         try
         {
             Assert.False(handle.IsInvalid, $"CreateMutexW({name}) failed: {(WIN32_ERROR)error} ({error}); not isolation success.");
             Assert.True(error != (int)WIN32_ERROR.ERROR_ALREADY_EXISTS, $"CreateMutexW({name}) opened an existing mutex.");
             return handle;
         }
-        catch { handle.Dispose(); throw; }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
     }
 
     private static void AssertMutexOpens(string name)
@@ -192,8 +211,7 @@ public sealed partial class WindowsViewTests
         using var handle = OpenMutexW(SYNCHRONIZATION_ACCESS_RIGHTS.SYNCHRONIZATION_SYNCHRONIZE, false, name);
         var error = Marshal.GetLastPInvokeError();
         Assert.True(handle.IsInvalid, $"OpenMutexW({name}) unexpectedly opened a mutex across the namespace boundary.");
-        Assert.True(error == (int)WIN32_ERROR.ERROR_FILE_NOT_FOUND,
-            $"OpenMutexW({name}) returned {(WIN32_ERROR)error} ({error}), not ERROR_FILE_NOT_FOUND; access denied or a broken route is not isolation success.");
+        Assert.True(error == (int)WIN32_ERROR.ERROR_FILE_NOT_FOUND, $"OpenMutexW({name}) returned {(WIN32_ERROR)error} ({error}), not ERROR_FILE_NOT_FOUND; access denied or a broken route is not isolation success.");
     }
 
     // Test-only Win32 glue compiled by Windows PowerShell 5.1. Numeric constants come

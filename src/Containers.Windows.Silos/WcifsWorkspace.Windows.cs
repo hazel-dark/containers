@@ -10,7 +10,8 @@ namespace Containers.Windows.Silos;
 
 public static unsafe partial class WcifsWorkspace
 {
-    private static SafeFileHandle OpenWorkspaceEntry(string path,
+    private static SafeFileHandle OpenWorkspaceEntry(
+        string path,
         uint access,
         bool followReparse,
         FILE_SHARE_MODE share = FILE_SHARE_MODE.FILE_SHARE_READ | FILE_SHARE_MODE.FILE_SHARE_WRITE | FILE_SHARE_MODE.FILE_SHARE_DELETE)
@@ -107,6 +108,7 @@ public static unsafe partial class WcifsWorkspace
         // relative to PathBuffer. Include each name's terminating UTF-16 NUL.
         const int outerHeader = 8;
         const int mountHeader = 8;
+
         var substitute = @"\??\" + target;
         var substituteBytes = checked(substitute.Length * sizeof(char));
         var printOffset = substituteBytes + sizeof(char);
@@ -125,6 +127,7 @@ public static unsafe partial class WcifsWorkspace
         MemoryMarshal.AsBytes(target.AsSpan()).CopyTo(buffer.AsSpan(outerHeader + mountHeader + printOffset));
 
         CreateDirectoryExclusive(alias);
+
         using var file = OpenWorkspaceEntry(alias, (uint)FILE_ACCESS_RIGHTS.FILE_GENERIC_WRITE, followReparse: false);
         fixed (byte* data = buffer)
         {

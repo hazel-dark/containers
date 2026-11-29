@@ -34,8 +34,7 @@ public static partial class WcifsWorkspace
             if (DirectoryIdentity(alias, followReparse: true) != lowerId)
                 throw new IOException($"The layer alias '{alias}' does not resolve to '{paths[i]}'.");
 
-            layers[i] = new WcifsMappedWorkspaceLayer(paths[i], layerIds[i], lowerId, DirectoryIdentity(package), null,
-                DirectoryIdentity(alias, expectedTag: PInvoke.IO_REPARSE_TAG_MOUNT_POINT));
+            layers[i] = new WcifsMappedWorkspaceLayer(paths[i], layerIds[i], lowerId, DirectoryIdentity(package), null, DirectoryIdentity(alias, expectedTag: PInvoke.IO_REPARSE_TAG_MOUNT_POINT));
         }
 
         var manifest = new MappedWorkspaceManifest(ManifestVersion, false, scratch, DirectoryIdentity(scratch), DirectoryIdentity(view, expectedTag: null), DirectoryIdentity(packages), layers);
@@ -44,8 +43,7 @@ public static partial class WcifsWorkspace
         file.Flush(flushToDisk: true);
     }
 
-    private static void PublishManifest(string scratch) =>
-        File.Move(Path.Combine(scratch, PendingManifestName), Path.Combine(scratch, ManifestName));
+    private static void PublishManifest(string scratch) => File.Move(Path.Combine(scratch, PendingManifestName), Path.Combine(scratch, ManifestName));
 
     private static void RemovePackages(string scratch)
     {
@@ -70,6 +68,7 @@ public static partial class WcifsWorkspace
         var workspaceId = DirectoryIdentity(workspace);
         var manifestPath = Path.Combine(workspace, ManifestName);
         MappedWorkspaceManifest? manifest;
+
         try
         {
             using var file = OpenManifest(manifestPath);
@@ -83,6 +82,7 @@ public static partial class WcifsWorkspace
         if (manifest is null || manifest.Version != ManifestVersion || manifest.Scoped || !PathEquals(manifest.WorkspacePath, workspace) || manifest.WorkspaceId != workspaceId || manifest.Layers == null! || manifest.Layers.Length is 0 or 2)
             throw new InvalidDataException($"The WCIFS workspace manifest does not match '{workspace}'.");
 
+        RequireSupportedLayers(manifest.Layers.Length);
         CheckIdentity(view, manifest.ViewId, expectedTag: null);
         CheckIdentity(Path.Combine(workspace, PackagesName), manifest.PackagesId);
 
@@ -117,8 +117,18 @@ public static partial class WcifsWorkspace
     {
         var buffer = new byte[PInvoke.MAXIMUM_REPARSE_DATA_BUFFER_SIZE];
         var length = checked((ushort)buffer.Length);
-        fixed (byte* data = buffer)
-            ThrowForFailure(WciReadReparsePointData(view, data, ref length), "WciReadReparsePointData");
+        int hr;
+        if (UsesNativeWci)
+        {
+            fixed (byte* data = buffer)
+                hr = WciReadReparsePointData(view, data, ref length);
+        }
+        else
+        {
+            hr = ReadRootMarker2019(view, buffer, ref length);
+        }
+
+        ThrowForFailure(hr, "WciReadReparsePointData");
 
         // The packed root marker has flags, a layer GUID and an empty UTF-16 name.
         // WCIFS can set bit 1 after the first job materializes the view.
@@ -126,11 +136,9 @@ public static partial class WcifsWorkspace
             throw new InvalidDataException($"The WCIFS root marker at '{view}' does not match the first layer.");
     }
 
-    private static string PackagePath(string workspace, int index, Guid layerId) =>
-        Path.Combine(workspace, PackagesName, index.ToString(CultureInfo.InvariantCulture) + "-" + layerId.ToString("N"));
+    private static string PackagePath(string workspace, int index, Guid layerId) => Path.Combine(workspace, PackagesName, index.ToString(CultureInfo.InvariantCulture) + "-" + layerId.ToString("N"));
 
-    private static bool PathEquals(string? left, string? right) =>
-        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+    private static bool PathEquals(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
     private static void CheckIdentity(string path, WcifsWorkspaceEntryId expected, bool followReparse = false, uint? expectedTag = 0)
     {
@@ -154,13 +162,7 @@ public static partial class WcifsWorkspace
         public WcifsWorkspaceEntryId? FilesId { get; set; }
         public WcifsWorkspaceEntryId AliasId { get; set; }
 
-        public WcifsMappedWorkspaceLayer(
-            string path,
-            Guid layerId,
-            WcifsWorkspaceEntryId lowerId,
-            WcifsWorkspaceEntryId packageId,
-            WcifsWorkspaceEntryId? filesId,
-            WcifsWorkspaceEntryId aliasId)
+        public WcifsMappedWorkspaceLayer(string path, Guid layerId, WcifsWorkspaceEntryId lowerId, WcifsWorkspaceEntryId packageId, WcifsWorkspaceEntryId? filesId, WcifsWorkspaceEntryId aliasId)
         {
             Path = path;
             LayerId = layerId;
@@ -184,14 +186,7 @@ public static partial class WcifsWorkspace
         public WcifsWorkspaceEntryId PackagesId { get; set; }
         public WcifsMappedWorkspaceLayer[] Layers { get; set; }
 
-        public MappedWorkspaceManifest(
-            int version,
-            bool scoped,
-            string workspacePath,
-            WcifsWorkspaceEntryId workspaceId,
-            WcifsWorkspaceEntryId viewId,
-            WcifsWorkspaceEntryId packagesId,
-            WcifsMappedWorkspaceLayer[] layers)
+        public MappedWorkspaceManifest(int version, bool scoped, string workspacePath, WcifsWorkspaceEntryId workspaceId, WcifsWorkspaceEntryId viewId, WcifsWorkspaceEntryId packagesId, WcifsMappedWorkspaceLayer[] layers)
         {
             Version = version;
             Scoped = scoped;
@@ -215,8 +210,7 @@ public static partial class WcifsWorkspace
             return new string(MemoryMarshal.Cast<byte, char>(bytes));
         }
 
-        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
-            writer.WriteBase64StringValue(MemoryMarshal.AsBytes(value.AsSpan()));
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteBase64StringValue(MemoryMarshal.AsBytes(value.AsSpan()));
     }
 
     [JsonSourceGenerationOptions(UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectRequiredConstructorParameters = true)]

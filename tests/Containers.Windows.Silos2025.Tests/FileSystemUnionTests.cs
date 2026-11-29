@@ -25,8 +25,7 @@ public sealed class FileSystemUnionTests
     [Fact]
     public void BindBatchRequiresAJobBeforeUnionFilesystemWork()
     {
-        var error = Assert.Throws<SiloException>(() =>
-            SiloFileSystemNamespace.Setup(@"{f04ca1bf-8d52-4b16-9de8-e236aaae8954}", [], [new BindBatch("map")]));
+        var error = Assert.Throws<SiloException>(() => SiloFileSystemNamespace.Setup(@"{f04ca1bf-8d52-4b16-9de8-e236aaae8954}", [], [new BindBatch("map")]));
         Assert.Equal(87, error.Win32Error);
     }
 }

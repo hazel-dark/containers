@@ -8,12 +8,10 @@ internal sealed partial class SiloEventSource : EventSource
     internal static readonly SiloEventSource Log = new SiloEventSource();
 
     [Event(1, Level = EventLevel.Warning)]
-    public void RegistryCleanupFailed(string operation, int ntStatus, int win32Error, int hresult)
-        => WriteEvent(1, operation, ntStatus, win32Error, hresult);
+    public void RegistryCleanupFailed(string operation, int ntStatus, int win32Error, int hresult) => WriteEvent(1, operation, ntStatus, win32Error, hresult);
 
     [Event(2, Level = EventLevel.Warning)]
-    public void ObjectLinkSourceFailed(string name, string source, string message, int ntStatus, int hresult)
-        => WriteEvent(2, name, source, message, ntStatus, hresult);
+    public void ObjectLinkSourceFailed(string name, string source, string message, int ntStatus, int hresult) => WriteEvent(2, name, source, message, ntStatus, hresult);
 
     [Event(3, Level = EventLevel.Error)]
     public void UnexpectedSecuritySizeStatus(int ntStatus) => WriteEvent(3, ntStatus);

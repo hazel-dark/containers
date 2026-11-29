@@ -47,6 +47,7 @@ public sealed class NativeContractTests
     public void NotificationAbiIncludesBothCompletionValueAndStatus()
     {
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+
         var assign = typeof(NativeMethods).GetMethod(nameof(NativeMethods.TpAllocJobNotification), flags)!;
         var callback = assign.GetParameters()[2].ParameterType;
         Assert.True(callback.IsUnmanagedFunctionPointer);
@@ -69,30 +70,30 @@ public sealed class NativeContractTests
     [InlineData(true, 1, unchecked((int)0xc00002eb), SiloTerminationReason.NormalExit)]
     [InlineData(true, 1, unchecked((int)0x80000031), SiloTerminationReason.Reboot)]
     [InlineData(true, 1, unchecked((int)0xc000000d), SiloTerminationReason.UnexpectedExit)]
-    public void NotificationClassifiesTheLowDwordOfTheCompletionValue(bool server, int code, int value, SiloTerminationReason? reason)
-        => Assert.Equal(reason, SiloTerminationNotification.Classify(server, (nuint)code, value));
+    public void NotificationClassifiesTheLowDwordOfTheCompletionValue(bool server, int code, int value, SiloTerminationReason? reason) => Assert.Equal(reason, SiloTerminationNotification.Classify(server, (nuint)code, value));
 
     [Fact]
     public void RegIoctlBuffersCarryTheJobAndTightlyPackedUtf16()
     {
         var hive = new RegistryHive
         {
-            FilePath = "FILE", ReadOnly = true, Immutable = true,
-            InheritTrust = true, TrustedHive = true, WriteThrough = true, FileAccessToken = 0x89ABCDEF01234567
+            FilePath = "FILE",
+            ReadOnly = true,
+            Immutable = true,
+            InheritTrust = true,
+            TrustedHive = true,
+            WriteThrough = true,
+            FileAccessToken = 0x89ABCDEF01234567,
         };
         using var stack = NativeApi.PackHive(stackalloc byte[256], RegistryJob, hive, "NEW", "OLD", 1);
-        Assert.Equal(
-            "1032547698BADCFE" + "010000000700000000610000060008000600000000000000" +
-            "67452301EFCDAB89" + "4E0045005700460049004C0045004F004C004400",
-            Convert.ToHexString(stack.Span));
+        Assert.Equal("1032547698BADCFE" + "010000000700000000610000060008000600000000000000" + "67452301EFCDAB89" + "4E0045005700460049004C0045004F004C004400", Convert.ToHexString(stack.Span));
 
         using var redirect = NativeApi.PackRegistryRedirection(stackalloc byte[256], RegistryJob, new RegistryRedirection("P") { AccessMask = 0x81234567, Trusted = true, ExitNode = true }, "QR");
         Assert.Equal("1032547698BADCFE020004000600000067452381500051005200", Convert.ToHexString(redirect.Span));
 
         using var runtime = NativeApi.PackRuntimeVirtualKeys(stackalloc byte[512], RegistryJob, [new RuntimeVirtualKey("A", "BC", 0x91), new RuntimeVirtualKey("D", "", 0xC0123456)]);
-        Assert.Equal("1032547698BADCFE02000000" +
-            "910000000200040000000000410042004300" +
-            "563412C002000000000000004400", Convert.ToHexString(runtime.Span));
+        Assert.Equal("1032547698BADCFE02000000" + "910000000200040000000000410042004300" + "563412C002000000000000004400", Convert.ToHexString(runtime.Span));
+
         using var empty = NativeApi.PackRuntimeVirtualKeys(stackalloc byte[512], RegistryJob, []);
         Assert.Equal("1032547698BADCFE00000000", Convert.ToHexString(empty.Span));
     }
@@ -103,6 +104,7 @@ public sealed class NativeContractTests
         var calls = new RegistryDevice();
         var api = new NativeApi(calls);
         api.ModifyRegistryFlags(RegistryJob, 0x81234567, 0xF2345678);
+
         var key = api.GetRegistryHandle(RegistryJob, 2);
 
         Assert.Equal(unchecked((nint)0x89ABCDEF01234567UL), key);
@@ -115,6 +117,7 @@ public sealed class NativeContractTests
         {
             Assert.Equal(0x22001cu, get.Code);
             Assert.Equal(16, get.Input.Length);
+
             // The final DWORD is alignment padding in the x64 request.
             Assert.Equal("1032547698BADCFE02000000", Convert.ToHexString(get.Input.AsSpan(0, 12)));
             Assert.Equal(8, get.OutputLength);
@@ -132,6 +135,7 @@ public sealed class NativeContractTests
             Requests.Add((code, input.ToArray(), output.Length));
             if (code == 0x22001c)
                 Convert.FromHexString("67452301EFCDAB89").CopyTo(output);
+
             return 0;
         }
     }
@@ -152,6 +156,7 @@ public sealed class NativeContractTests
     {
         Span<byte> scratch = stackalloc byte[capacity];
         scratch.Fill(0xff);
+
         using var packet = NativeApi.PipeSymlink(scratch, "A\U0001F642", "B");
         Assert.Equal("0C000600120002000100000041003DD842DE4200", Convert.ToHexString(packet.Span));
         Assert.Equal(fitsOnStack, scratch.Overlaps(packet.Span));

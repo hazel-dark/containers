@@ -35,6 +35,7 @@ public sealed class ServerLifecycle2025Tests
         var api = new BootCalls();
         using var silo = WindowsSilo.Create(new SiloDescription(), server: true, api);
         Assert.DoesNotContain("validate-boot-image", api.Calls);
+
         using var deleteEvent = new SafeWaitHandle(0x4321, ownsHandle: false);
         api.Calls.Clear();
         api.FailValidation = true;
@@ -45,6 +46,7 @@ public sealed class ServerLifecycle2025Tests
         api.FailValidation = false;
         silo.BootServer(deleteEvent);
         Assert.Equal(["id", "validate-boot-image", "set:40", "id", "boot"], api.Calls);
+
         var initialize = Assert.Single(api.JobWrites, write => write.Class == 40);
         Assert.Equal("21430000000000007C4F000000000000", Convert.ToHexString(initialize.Bytes));
     }
@@ -73,6 +75,7 @@ public sealed class ServerLifecycle2025Tests
             Calls.Add("validate-boot-image");
             if (FailValidation)
                 throw new InvalidDataException();
+
             return 20348;
         }
 
@@ -85,13 +88,16 @@ public sealed class ServerLifecycle2025Tests
                     Assert.Equal(48, data.Length);
                     BinaryPrimitives.WriteUInt32LittleEndian(data[36..], TotalProcesses);
                     break;
+
                 case 39:
                     Assert.Equal(0x270, data.Length);
                     BinaryPrimitives.WriteUInt32LittleEndian(data, uint.MaxValue);
                     break;
+
                 default:
                     throw new InvalidOperationException($"Unexpected job information class {informationClass}.");
             }
+
             return QueryStatus;
         }
     }

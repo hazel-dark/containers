@@ -38,13 +38,7 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("offreg.dll", EntryPoint = "ORCreateKey", StringMarshalling = StringMarshalling.Utf16)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    internal static partial uint CreateOfflineKey(nint parent,
-        string name,
-        char* keyClass,
-        uint options,
-        void* security,
-        out nint key,
-        uint* disposition);
+    internal static partial uint CreateOfflineKey(nint parent, string name, char* keyClass, uint options, void* security, out nint key, uint* disposition);
 
     [LibraryImport("offreg.dll", EntryPoint = "ORCloseKey")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

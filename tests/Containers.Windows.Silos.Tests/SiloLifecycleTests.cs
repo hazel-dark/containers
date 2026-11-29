@@ -11,22 +11,22 @@ public sealed class SiloLifecycleTests
 
     private static SiloDescription AllProviders =>
         new SiloDescription
-    {
-        Job = new JobConfiguration
         {
-            Cpu = new CpuConfiguration(3, 5000),
-            MemoryLimit = 0x0102030405060708,
-            KillOnLastHandleClose = true,
-            SystemRoot = @"C:\Windows",
-            EnableThreadImpersonation = true
-        },
-        ObjectNamespace = new ObjectNamespaceConfiguration(),
-        FileSystem = new FileSystemConfiguration(),
-        Registry = new RegistryConfiguration(),
-        NetworkCompartment = "test",
-        Mounts = [],
-        NamedPipes = []
-    };
+            Job = new JobConfiguration
+            {
+                Cpu = new CpuConfiguration(3, 5000),
+                MemoryLimit = 0x0102030405060708,
+                KillOnLastHandleClose = true,
+                SystemRoot = @"C:\Windows",
+                EnableThreadImpersonation = true,
+            },
+            ObjectNamespace = new ObjectNamespaceConfiguration(),
+            FileSystem = new FileSystemConfiguration(),
+            Registry = new RegistryConfiguration(),
+            NetworkCompartment = "test",
+            Mounts = [],
+            NamedPipes = [],
+        };
 
     [Theory]
     [InlineData(false)]
@@ -36,10 +36,7 @@ public sealed class SiloLifecycleTests
         var api = new RecordingApi();
         using var silo = WindowsSilo.Create(AllProviders, server, api);
         string[] common = ["objects", "files", "registry", "network", "mounts", "pipes"];
-        string[] expected = [
-            "create", "id", "set:15", "set:9", "set:9", "set:35", "system-root", "set:47",
-            server ? "register" : "assign:-7", ..common
-        ];
+        string[] expected = ["create", "id", "set:15", "set:9", "set:9", "set:35", "system-root", "set:47", server ? "register" : "assign:-7", ..common];
         Assert.Equal(server ? [..expected, "validate-image"] : expected, api.Calls);
         Assert.Equal("0700000003000000", Convert.ToHexString(api.JobWrites[0].Bytes));
         Assert.Equal(0x200000u, BinaryPrimitives.ReadUInt32LittleEndian(api.JobWrites[1].Bytes.AsSpan(0x10)));
@@ -90,6 +87,7 @@ public sealed class SiloLifecycleTests
     {
         var api = new RecordingApi();
         api.FailAt = "boot";
+
         using var silo = WindowsSilo.Create(AllProviders, true, api);
         using var deleteEvent = new SafeWaitHandle(0x3456, ownsHandle: false);
         var error = Assert.Throws<InjectedFailure>(() => silo.BootServer(deleteEvent));
@@ -109,6 +107,7 @@ public sealed class SiloLifecycleTests
         api.JobWrites.Clear();
         if (failAfterInitialization)
             api.IdStatuses.Enqueue(0);
+
         api.IdStatuses.Enqueue(AccessDenied);
 
         Assert.Equal(AccessDenied, Assert.Throws<SiloException>(() => silo.BootServer(deleteEvent)).NtStatus);
@@ -176,6 +175,7 @@ public sealed class SiloLifecycleTests
     {
         var api = new RecordingApi();
         api.FailAt = "cleanup-registry";
+
         using var silo = WindowsSilo.Create(AllProviders, true, api);
         Assert.Throws<InjectedFailure>(silo.Cleanup);
         Assert.Equal(["cleanup-network", "cleanup-registry"], api.Calls.TakeLast(2));
@@ -209,9 +209,11 @@ public sealed class SiloLifecycleTests
         {
             api.Calls.Clear();
             silo.Cleanup(volume);
+
             var files = volume is null ? "cleanup-files" : $"cleanup-files:{volume}";
             Assert.Equal(["id", "cleanup-network", "cleanup-registry", files], api.Calls);
         }
+
         Assert.Equal(Guid.Empty, silo.Identifier);
         api.Calls.Clear();
         silo.Dispose();
@@ -251,6 +253,7 @@ public sealed class SiloLifecycleTests
     {
         var api = new RecordingApi();
         api.FailAt = failAt;
+
         var error = Assert.Throws<InjectedFailure>(() => WindowsSilo.Create(AllProviders, true, api));
         var expected = expectedTail.Split(',');
         Assert.Equal(expected, api.Calls.TakeLast(expected.Length));
@@ -270,9 +273,7 @@ public sealed class SiloLifecycleTests
         api.FailAt = failAt;
         Assert.Throws<InjectedFailure>(() => WindowsSilo.Create(AllProviders with { NetworkCompartment = network }, server, api));
         Assert.Equal(!string.IsNullOrEmpty(network), api.Calls.Contains("network"));
-        string[] unwind = network is null
-            ? [failAt, "cleanup-registry", "rollback-files", "close"]
-            : [failAt, "cleanup-network", "cleanup-registry", "rollback-files", "close"];
+        string[] unwind = network is null ? [failAt, "cleanup-registry", "rollback-files", "close"] : [failAt, "cleanup-network", "cleanup-registry", "rollback-files", "close"];
         Assert.Equal(unwind, api.Calls.TakeLast(unwind.Length));
     }
 
@@ -281,6 +282,7 @@ public sealed class SiloLifecycleTests
     {
         var api = new RecordingApi { AlsoFailAt = "cleanup-registry" };
         api.FailAt = "validate-image";
+
         var error = Assert.Throws<InjectedFailure>(() => WindowsSilo.Create(AllProviders, true, api));
         Assert.Equal("validate-image", error.Message);
         Assert.IsType<AggregateException>(error.Data["SiloCleanupFailure"]);
@@ -294,9 +296,7 @@ public sealed class SiloLifecycleTests
     {
         var api = new RecordingApi();
         using var caller = new RecordingJobHandle(0x1234);
-        using var silo = borrowed
-            ? WindowsSilo.ConfigureJob(caller, new SiloDescription(), false, api)
-            : WindowsSilo.Create(new SiloDescription(), false, api);
+        using var silo = borrowed ? WindowsSilo.ConfigureJob(caller, new SiloDescription(), false, api) : WindowsSilo.Create(new SiloDescription(), false, api);
         api.Calls.Clear();
 
         silo.DisposeWithoutProviderCleanup();
@@ -346,6 +346,7 @@ public sealed class SiloLifecycleTests
     {
         var api = new RecordingApi();
         api.FailAt = "register";
+
         using var job = new RecordingJobHandle(0x1234);
         Assert.Throws<InjectedFailure>(() => WindowsSilo.ConfigureJob(job, new SiloDescription(), true, api));
         Assert.Equal(0, job.Closes);
@@ -396,6 +397,7 @@ public sealed class SiloLifecycleTests
             BinaryPrimitives.WriteUInt32LittleEndian(memoryPayload.AsSpan(0x10), 0x200000u);
             Assert.Equal(memoryPayload, api.JobWrites[1].Bytes);
         }
+
         var lifecyclePayload = new byte[0x98];
         BinaryPrimitives.WriteUInt32LittleEndian(lifecyclePayload.AsSpan(0x10), 0x400000u);
         Assert.Equal(lifecyclePayload, api.JobWrites[^2].Bytes);
@@ -412,19 +414,24 @@ public sealed class SiloLifecycleTests
             {
                 booted.Set();
                 Assert.True(resume.Wait(TimeSpan.FromSeconds(10)));
-            }
+            },
         };
         using var caller = new RecordingJobHandle(0x1234);
         using var silo = WindowsSilo.ConfigureJob(caller, new SiloDescription(), false, api);
         using var deleteEvent = new SafeWaitHandle(0x3456, ownsHandle: false);
         var boot = Task.Run(() => silo.BootServer(deleteEvent));
+
         try
         {
             Assert.True(booted.Wait(TimeSpan.FromSeconds(10)));
             caller.Dispose();
             Assert.Equal(0, caller.Closes);
         }
-        finally { resume.Set(); }
+        finally
+        {
+            resume.Set();
+        }
+
         await boot;
         Assert.All(api.IdJobs, job => Assert.Equal(0x1234, job));
         silo.Dispose();
@@ -464,6 +471,7 @@ public sealed class SiloLifecycleTests
         {
             Record($"set:{informationClass}");
             JobWrites.Add((job.DangerousGetHandle(), informationClass, data.ToArray()));
+
             var status = informationClass == 0x29 ? ShutdownStatus : 0;
             SiloException.CheckNt(status, "SetJob");
             return status;
@@ -507,6 +515,7 @@ public sealed class SiloLifecycleTests
             Record("id");
             if (IdStatuses.TryDequeue(out var status))
                 SiloException.CheckNt(status, "QueryContainerId");
+
             return Guid.Empty;
         }
         public string GetObjectRoot(JobSafeHandle job) => throw new NotSupportedException();

@@ -6,7 +6,7 @@ using System.Runtime.Versioning;
 namespace Containers.Windows.Silos;
 
 /// <summary>A sparse, copy-on-write directory view belonging to a Windows silo job.</summary>
-[SupportedOSPlatform(SiloPlatform.SupportedVersion)]
+[SupportedOSPlatform(WcifsPlatform.WorkspaceSupportedVersion)]
 public static unsafe partial class WcifsWorkspace
 {
     private const uint InheritSecurity = 1 << 4;
@@ -15,22 +15,27 @@ public static unsafe partial class WcifsWorkspace
     private const uint SparseHard = 3;
     private const int SetupAttempts = 5;
 
+    [SupportedOSPlatformGuard(SiloPlatform.SupportedVersion)]
+    private static bool UsesNativeWci => OperatingSystem.IsWindowsVersionAtLeast(10, 0, SiloPlatform.MinimumBuild);
+
     /// <summary>Creates a private copy-on-write workspace over an existing directory.</summary>
     /// <returns>The workspace directory to pass to <see cref="OpenMapped"/> or reclaim after job teardown.</returns>
-    public static string CreateMapped(SafeHandle siloJob, string mappedDirectory, string scratchParent)
-        => CreateMapped(siloJob, mappedDirectory, scratchParent, []);
+    public static string CreateMapped(SafeHandle siloJob, string mappedDirectory, string scratchParent) => CreateMapped(siloJob, mappedDirectory, scratchParent, []);
 
     /// <summary>Overlays the existing mapped directory in this silo. Reads search that directory
     /// first and then the additional lowers in order. Writes and new files go to private scratch.</summary>
     /// <returns>The workspace directory to pass to <see cref="OpenMapped"/> or reclaim after job teardown.</returns>
     /// <remarks>Configure a fresh job before launching workers. The caller owns the job and scratch
-    /// lifetime. Restrict access to the scratch parent and all workspace backing paths. If setup fails,
+    /// lifetime. Server 2019 supports a single lower (the mapped directory).
+    /// Restrict access to the scratch parent and all workspace backing paths. If setup fails,
     /// the exception can carry the scratch path in Data["WcifsScratchPath"].</remarks>
     public static string CreateMapped(SafeHandle siloJob, string mappedDirectory, string scratchParent, params ReadOnlySpan<string> additionalLowerDirectories)
     {
         ArgumentNullException.ThrowIfNull(mappedDirectory);
 
         using var job = BorrowJob(siloJob);
+        RequireSupportedLayers(1 + additionalLowerDirectories.Length);
+
         var parent = GetDirectory(scratchParent);
         var paths = new string[1 + additionalLowerDirectories.Length];
         paths[0] = GetDirectory(mappedDirectory);
@@ -51,6 +56,7 @@ public static unsafe partial class WcifsWorkspace
 
         var view = Path.Combine(scratch, ViewName);
         string? directories = null;
+
         var registered = false;
         try
         {
@@ -69,8 +75,9 @@ public static unsafe partial class WcifsWorkspace
             PrepareMappedWorkspace(scratch, view, paths, layerIds);
 
             var root = new WcifsRootMarker { LayerId = layerIds[0] };
-            ThrowForFailure(WciSetReparsePointData(view, in root, (ushort)sizeof(WcifsRootMarker)), "WciSetReparsePointData");
-            RegisterNativeWorkspace(job, view, paths, layerIds);
+            var markerResult = UsesNativeWci ? WciSetReparsePointData(view, in root, (ushort)sizeof(WcifsRootMarker)) : SetRootMarker2019(view, layerIds[0]);
+            ThrowForFailure(markerResult, "WciSetReparsePointData");
+            RegisterWorkspace(job, view, paths, layerIds);
             registered = true;
             BindView(job, paths[0], view);
             PublishManifest(scratch);
@@ -120,7 +127,7 @@ public static unsafe partial class WcifsWorkspace
         try
         {
             var layerIds = Array.ConvertAll(manifest.Layers, layer => layer.LayerId);
-            RegisterNativeWorkspace(job, view, Array.ConvertAll(manifest.Layers, layer => layer.Path), layerIds);
+            RegisterWorkspace(job, view, Array.ConvertAll(manifest.Layers, layer => layer.Path), layerIds);
             BindView(job, manifest.Layers[0].Path, view);
         }
         catch (Exception ex)
@@ -130,7 +137,29 @@ public static unsafe partial class WcifsWorkspace
         }
     }
 
-    private static void RegisterNativeWorkspace(JobSafeHandle job, string view, string[] paths, Guid[] layerIds)
+    private static void RegisterWorkspace(JobSafeHandle job, string view, string[] paths, Guid[] layerIds)
+    {
+        int hr;
+        if (UsesNativeWci)
+        {
+            hr = RegisterNativeWorkspace(job, view, paths, layerIds);
+        }
+        else
+        {
+            var attempt = 0;
+            do
+            {
+                hr = SetupFilter2019(job, view, paths[0], layerIds[0]);
+            }
+            while (hr != 0 && ++attempt < SetupAttempts);
+        }
+
+        if (hr != 0)
+            throw new COMException($"WciSetupFilter returned 0x{hr:X8} after {SetupAttempts} attempts.", hr);
+    }
+
+    [SupportedOSPlatform(SiloPlatform.SupportedVersion)]
+    private static int RegisterNativeWorkspace(JobSafeHandle job, string view, string[] paths, Guid[] layerIds)
     {
         using var strings = new NativeApi.NativeStrings(paths);
         var layers = new WciLayerDescriptor[paths.Length];
@@ -139,24 +168,31 @@ public static unsafe partial class WcifsWorkspace
 
         fixed (WciLayerDescriptor* descriptors = layers)
         {
-            var hr = 0;
-            for (var attempt = 0; attempt < SetupAttempts; attempt++)
+            int hr;
+
+            var attempt = 0;
+            do
             {
                 hr = WciSetupFilter(job, SparseHard, view, descriptors, (uint)layers.Length, Inner);
-                if (hr == 0)
-                    return;
             }
+            while (hr != 0 && ++attempt < SetupAttempts);
 
-            throw new COMException($"WciSetupFilter returned 0x{hr:X8} after {SetupAttempts} attempts.", hr);
+            return hr;
         }
+    }
+
+    private static void RequireSupportedLayers(int layerCount)
+    {
+        if (!UsesNativeWci && layerCount > 1)
+            throw new PlatformNotSupportedException("Windows Server 2019 WCIFS supports only the mapped directory as a lower layer for this workspace.");
     }
 
     private static JobSafeHandle BorrowJob(SafeHandle siloJob)
     {
         ArgumentNullException.ThrowIfNull(siloJob);
 
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, SiloPlatform.MinimumBuild) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            throw new PlatformNotSupportedException($"This library requires Windows build {SiloPlatform.MinimumBuild} or later and an x64 process.");
+        if ((!UsesNativeWci && !WcifsPlatform.UseManagedWorkspaceWci) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new PlatformNotSupportedException($"Mapped workspaces require {WcifsPlatform.WorkspaceBuilds} and an x64 process.");
 
         if (siloJob.IsInvalid || siloJob.IsClosed)
             throw new ArgumentException("An open silo job handle is required.", nameof(siloJob));
@@ -208,12 +244,7 @@ public static unsafe partial class WcifsWorkspace
     private static partial int WciSetReparsePointData(string directory, in WcifsRootMarker marker, ushort markerSize);
 
     [LibraryImport("wci.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int WciSetupFilter(JobSafeHandle job,
-        uint isolationMode,
-        string scratch,
-        WciLayerDescriptor* layers,
-        uint layerCount,
-        uint nestingMode);
+    private static partial int WciSetupFilter(JobSafeHandle job, uint isolationMode, string scratch, WciLayerDescriptor* layers, uint layerCount, uint nestingMode);
 
     // BuildXL's empty relative name selects the first layer's root.
     [StructLayout(LayoutKind.Sequential)]

@@ -32,6 +32,7 @@ internal sealed unsafe partial class NativeApi
         {
             foreach (var directory in configuration.Directories)
                 SetupDirectory(root, "", directory);
+
             foreach (var link in configuration.Symlinks)
                 SetupObjectLink(root, link);
         }
@@ -44,9 +45,7 @@ internal sealed unsafe partial class NativeApi
     private void SetupDirectory(nint parent, string parentPath, ObjectDirectory configuration)
     {
         var hostPath = parentPath + "\\" + configuration.Name;
-        var security = configuration.SecurityDescriptorSource is { Length: > 0 } source
-            ? ReadDirectorySecurity(source, configuration.Shadow != DirectoryShadow.IfExists)
-            : null;
+        var security = configuration.SecurityDescriptorSource is { Length: > 0 } source ? ReadDirectorySecurity(source, configuration.Shadow != DirectoryShadow.IfExists) : null;
         nint shadow = 0;
         if (configuration.Shadow != DirectoryShadow.None)
         {
@@ -117,6 +116,7 @@ internal sealed unsafe partial class NativeApi
             var destination = NativeBuffer.UnicodeString(t, target.Length);
             var attributes = NativeBuffer.ObjectAttributes(&name, parent, OBJECT_ATTRIBUTE_FLAGS.OBJ_PERMANENT | OBJECT_ATTRIBUTE_FLAGS.OBJ_CASE_INSENSITIVE, descriptor);
             nint link = 0;
+
             try
             {
                 var status = _platform.CreateObjectLink(&link, WcObjectLinkCreateAccess, &attributes, &destination);
@@ -183,6 +183,7 @@ internal sealed unsafe partial class NativeApi
         {
             SiloException.CheckNt(status, "QuerySecurityObjectSize");
             SiloEventSource.Log.UnexpectedSecuritySizeStatus(status);
+
             var error = new InvalidDataException($"The security size query unexpectedly returned NTSTATUS 0x{status:x8}.")
             {
                 Data =
@@ -207,10 +208,12 @@ internal sealed unsafe partial class NativeApi
             var name = NativeBuffer.UnicodeString(p, path.Length);
             var attributes = NativeBuffer.ObjectAttributes(&name);
             var openStatus = _platform.OpenObjectLink(out var link, Wdk.SYMBOLIC_LINK_QUERY, &attributes);
+
             try
             {
                 SiloException.CheckNt(openStatus, "NtOpenSymbolicLinkObject");
                 Span<char> initial = stackalloc char[(int)InitialObjectLinkTargetBytes / sizeof(char)];
+
                 var size = InitialObjectLinkTargetBytes;
                 while (true)
                 {
@@ -257,8 +260,7 @@ internal sealed unsafe partial class NativeApi
                 return Wdk.NtOpenDirectoryObject((HANDLE*)output, access, attributes);
         }
 
-        internal virtual int CreateDirectory(out nint handle, uint access, OBJECT_ATTRIBUTES* attributes, nint shadow, uint flags)
-            => NativeMethods.NtCreateDirectoryObjectEx(out handle, access, attributes, shadow, flags);
+        internal virtual int CreateDirectory(out nint handle, uint access, OBJECT_ATTRIBUTES* attributes, nint shadow, uint flags) => NativeMethods.NtCreateDirectoryObjectEx(out handle, access, attributes, shadow, flags);
 
         internal virtual int OpenObjectLink(out nint handle, uint access, OBJECT_ATTRIBUTES* attributes)
         {
@@ -266,14 +268,11 @@ internal sealed unsafe partial class NativeApi
                 return Wdk.NtOpenSymbolicLinkObject((HANDLE*)output, access, attributes);
         }
 
-        internal virtual int QueryObjectLink(nint handle, UNICODE_STRING* target, uint* length)
-            => Wdk.NtQuerySymbolicLinkObject((HANDLE)handle, target, length);
+        internal virtual int QueryObjectLink(nint handle, UNICODE_STRING* target, uint* length) => Wdk.NtQuerySymbolicLinkObject((HANDLE)handle, target, length);
 
-        internal virtual int CreateObjectLink(nint* handle, uint access, OBJECT_ATTRIBUTES* attributes, UNICODE_STRING* target)
-            => NativeMethods.NtCreateSymbolicLinkObject(handle, access, attributes, target);
+        internal virtual int CreateObjectLink(nint* handle, uint access, OBJECT_ATTRIBUTES* attributes, UNICODE_STRING* target) => NativeMethods.NtCreateSymbolicLinkObject(handle, access, attributes, target);
 
-        internal virtual int SetObjectLink(nint handle, int informationClass, void* data, uint size)
-            => NativeMethods.NtSetInformationSymbolicLink(handle, informationClass, data, size);
+        internal virtual int SetObjectLink(nint handle, int informationClass, void* data, uint size) => NativeMethods.NtSetInformationSymbolicLink(handle, informationClass, data, size);
 
         internal virtual int QuerySecurity(nint handle, uint information, void* data, uint size, out uint needed)
         {

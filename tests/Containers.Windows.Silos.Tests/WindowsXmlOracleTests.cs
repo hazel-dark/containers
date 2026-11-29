@@ -9,8 +9,7 @@ public sealed partial class WindowsXmlOracleTests
     {
         public SiloBuildTheoryAttribute()
         {
-            if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
-                Environment.OSVersion.Version.Build != SiloPlatform.MinimumBuild)
+            if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64 || Environment.OSVersion.Version.Build != SiloPlatform.MinimumBuild)
                 Skip = $"Requires the build {SiloPlatform.MinimumBuild} x64 container.dll reference implementation.";
         }
     }
@@ -34,7 +33,10 @@ public sealed partial class WindowsXmlOracleTests
             else
                 Assert.Equal(native, Assert.Throws<SiloException>(() => SiloDescriptionXml.Parse(xml)).HResult);
         }
-        finally { WcDestroyDescription(description); }
+        finally
+        {
+            WcDestroyDescription(description);
+        }
     }
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

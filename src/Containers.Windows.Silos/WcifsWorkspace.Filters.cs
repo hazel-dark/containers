@@ -20,6 +20,7 @@ public static unsafe partial class WcifsWorkspace
         HANDLE previousToken = default;
         HANDLE processToken = default;
         HANDLE temporaryToken = default;
+
         try
         {
             const TOKEN_ACCESS_MASK duplicate = TOKEN_ACCESS_MASK.TOKEN_DUPLICATE;

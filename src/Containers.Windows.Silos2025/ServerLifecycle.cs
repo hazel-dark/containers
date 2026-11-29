@@ -13,8 +13,7 @@ internal sealed unsafe partial class NativeApi
 {
     private static bool SkipHostFileInjection() => false;
 
-    private bool HostFileMappingExists(string destination, string source)
-        => _platform.FindFixupFile(destination, 0) && _platform.FindFixupFile(source, 0);
+    private bool HostFileMappingExists(string destination, string source) => _platform.FindFixupFile(destination, 0) && _platform.FindFixupFile(source, 0);
 
     public void ConfigureServerImage(JobSafeHandle job, DownlevelConfiguration? configuration)
     {
@@ -25,6 +24,7 @@ internal sealed unsafe partial class NativeApi
     public uint ValidateBootImage(JobSafeHandle job)
     {
         uint containerMinimum = 0, hostMinimum = 0, skipCheck = 0;
+
         var table = stackalloc RegistryQueryEntry[4];
         fixed (char* c = "ContainerMinimumLCU", h = "HostMinimumLCU", s = "SkipVersionCheck")
         {

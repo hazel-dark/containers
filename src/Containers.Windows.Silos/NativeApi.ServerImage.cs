@@ -37,6 +37,7 @@ internal sealed unsafe partial class NativeApi
     {
         var software = GetRegistryHandle(job, NativeProviderConstants.WcVRegSoftwareRoot);
         ImageVersion image;
+
         try
         {
             var system = GetRegistryHandle(job, NativeProviderConstants.WcVRegSystemRoot);
@@ -95,6 +96,7 @@ internal sealed unsafe partial class NativeApi
         var build = ParseBuildNumber(ReadRegistryString(software, CurrentVersion, "CurrentBuildNumber", read));
         uint revision = 0;
         uint size = sizeof(uint);
+
         var status = read(software, CurrentVersion, "UBR", (uint)REG_ROUTINE_FLAGS.RRF_RT_REG_DWORD, &revision, &size);
         if (status != (int)WIN32_ERROR.ERROR_NOT_FOUND)
             SiloException.CheckWin32(status, "Read image UBR");
@@ -131,6 +133,7 @@ internal sealed unsafe partial class NativeApi
     private static string ReadRegistryString(nint key, string subkey, string value, RegistryRead read)
     {
         Span<byte> initial = stackalloc byte[128];
+
         var size = (uint)initial.Length;
         while (true)
         {
@@ -167,6 +170,7 @@ internal sealed unsafe partial class NativeApi
         foreach (var relativePath in configuration.HostFiles)
         {
             fixups.Add(relativePath);
+
             var catalog = _platform.GetCatalogHint(host + relativePath);
             if (catalog is not null && catalogs.Add(catalog))
                 fixups.Add(@"System32\CatRoot\{F750E6C3-38EE-11D1-85E5-00C04FC295EE}\" + catalog);
@@ -206,14 +210,14 @@ internal sealed unsafe partial class NativeApi
 
         internal virtual int AttachHostFileFilter(string volume) => NativeMethods.BfAttachFilter(volume, null);
 
-        internal virtual int BindHostFile(JobSafeHandle job, string destination, string source) =>
-            NativeMethods.BfSetupFilter(job, NativeProviderConstants.BindFltFlagReadOnlyMapping, destination, source, null, 0);
+        internal virtual int BindHostFile(JobSafeHandle job, string destination, string source) => NativeMethods.BfSetupFilter(job, NativeProviderConstants.BindFltFlagReadOnlyMapping, destination, source, null, 0);
 
         internal virtual bool FindFixupFile(string path, FIND_FIRST_EX_FLAGS flags)
         {
             fixed (char* p = path)
             {
                 WIN32_FIND_DATAW data;
+
                 var search = PInvoke.FindFirstFileEx(p, FINDEX_INFO_LEVELS.FindExInfoBasic, &data, FINDEX_SEARCH_OPS.FindExSearchNameMatch, null, flags);
                 if ((nint)search.Value == -1)
                     return false;
@@ -229,8 +233,7 @@ internal sealed unsafe partial class NativeApi
             {
                 return ReadCatalogHint(path);
             }
-            catch (SiloException error) when (error.NtStatus == NTSTATUS.STATUS_NOT_FOUND.Value ||
-                                              error.NtStatus == NTSTATUS.STATUS_OBJECT_NAME_NOT_FOUND.Value ||
+            catch (SiloException error) when (error.NtStatus == NTSTATUS.STATUS_NOT_FOUND.Value || error.NtStatus == NTSTATUS.STATUS_OBJECT_NAME_NOT_FOUND.Value ||
                                               error.NtStatus == NTSTATUS.STATUS_OBJECT_PATH_NOT_FOUND.Value)
             {
                 return null;
@@ -247,6 +250,7 @@ internal sealed unsafe partial class NativeApi
                 const FILE_ACCESS_RIGHTS access = FILE_ACCESS_RIGHTS.SYNCHRONIZE | FILE_ACCESS_RIGHTS.FILE_READ_EA;
                 const FILE_SHARE_MODE share = FILE_SHARE_MODE.FILE_SHARE_READ | FILE_SHARE_MODE.FILE_SHARE_WRITE | FILE_SHARE_MODE.FILE_SHARE_DELETE;
                 const NTCREATEFILE_CREATE_OPTIONS options = NTCREATEFILE_CREATE_OPTIONS.FILE_SYNCHRONOUS_IO_NONALERT | NTCREATEFILE_CREATE_OPTIONS.FILE_NON_DIRECTORY_FILE | NTCREATEFILE_CREATE_OPTIONS.FILE_OPEN_FOR_BACKUP_INTENT;
+
                 var status = Wdk.NtCreateFile(out var file, access, in attributes, out _, null, FILE_FLAGS_AND_ATTRIBUTES.FILE_ATTRIBUTE_NORMAL, share, NTCREATEFILE_CREATE_DISPOSITION.FILE_OPEN, options);
                 using (file)
                 {
@@ -254,6 +258,7 @@ internal sealed unsafe partial class NativeApi
 
                     Span<byte> query = stackalloc byte[24];
                     query.Clear();
+
                     ref var entry = ref MemoryMarshal.AsRef<FILE_GET_EA_INFORMATION>(query);
                     entry.EaNameLength = checked((byte)CatalogHintEaName.Length);
                     CatalogHintEaName.CopyTo(query[EaQueryNameOffset..]);

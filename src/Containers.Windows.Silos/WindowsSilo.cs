@@ -155,9 +155,7 @@ public sealed partial class WindowsSilo : IDisposable
         }
 
         ExtendedLimitInformationV2 extended = default;
-        extended.Limits.BasicLimitInformation.LimitFlags = description.Job?.KillOnLastHandleClose == true
-            ? JOB_OBJECT_LIMIT.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            : NativeJobConstants.JobObjectLimitSiloReady;
+        extended.Limits.BasicLimitInformation.LimitFlags = description.Job?.KillOnLastHandleClose == true ? JOB_OBJECT_LIMIT.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : NativeJobConstants.JobObjectLimitSiloReady;
 
         _api.SetJob(_jobLease, (int)JOBOBJECTINFOCLASS.JobObjectExtendedLimitInformation, extended.AsBytes());
         _api.SetJob(_jobLease, (int)JOBOBJECTINFOCLASS.JobObjectCreateSilo, []);
@@ -213,6 +211,7 @@ public sealed partial class WindowsSilo : IDisposable
     public void BootServer(SafeWaitHandle deleteEvent)
     {
         ArgumentNullException.ThrowIfNull(deleteEvent);
+
         var borrowed = false;
         try
         {

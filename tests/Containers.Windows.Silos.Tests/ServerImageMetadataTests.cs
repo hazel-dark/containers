@@ -23,6 +23,7 @@ public sealed unsafe class ServerImageMetadataTests
                 Assert.Equal(1u, *size);
                 return kmodeStatus;
             }
+
             if (name == "UBR")
             {
                 Assert.Equal(0x10u, flags);
@@ -30,12 +31,14 @@ public sealed unsafe class ServerImageMetadataTests
                 *(uint*)data = 17;
                 return revisionStatus;
             }
+
             var text = name == "CurrentBuildNumber" ? "20348" : new string('x', 128);
             var bytes = Encoding.Unicode.GetBytes(text + '\0');
             var capacity = *size;
             *size = (uint)bytes.Length;
             if (capacity < *size)
                 return 0xea;
+
             bytes.CopyTo(new Span<byte>(data, bytes.Length));
             return 0;
         }
@@ -47,6 +50,7 @@ public sealed unsafe class ServerImageMetadataTests
             Assert.Throws<InvalidDataException>(() => Version());
         else
             Assert.Equal(new NativeApi.ImageVersion(20348, revisionStatus == 0 ? 17u : 0u), Version());
+
         string[] expected = revisionStatus == 2 ? ["CurrentBuildNumber", "UBR"] : ["CurrentBuildNumber", "UBR", "EditionID", "EditionID", "Kmode"];
         Assert.Equal(expected, seen);
     }
@@ -54,8 +58,7 @@ public sealed unsafe class ServerImageMetadataTests
     [Theory]
     [InlineData("٢٦١٠٠", 26100u)]
     [InlineData(" +２０３４８.extra", 20348u)]
-    public void BuildNumberAcceptsUcrtDecimalDigits(string text, uint build)
-        => Assert.Equal(build, NativeApi.ParseBuildNumber(text));
+    public void BuildNumberAcceptsUcrtDecimalDigits(string text, uint build) => Assert.Equal(build, NativeApi.ParseBuildNumber(text));
 
     [Theory]
     [InlineData("no digits")]

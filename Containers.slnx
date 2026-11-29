@@ -12,6 +12,8 @@
   <Folder Name="/src/">
     <Project Path="src/Containers.Windows.Silos/Containers.Windows.Silos.csproj" />
     <Project Path="src/Containers.Windows.Silos2025/Containers.Windows.Silos2025.csproj" />
+    <Project Path="src/Containers.Windows.Wci/Containers.Windows.Wci.csproj" />
+    <Project Path="src/Containers.Windows.WcStorage/Containers.Windows.WcStorage.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Containers.Windows.Silos.Tests/Containers.Windows.Silos.Tests.csproj" />

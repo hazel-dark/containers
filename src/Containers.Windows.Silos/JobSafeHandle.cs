@@ -33,10 +33,12 @@ public class JobSafeHandle : SafeHandleZeroOrMinusOneIsInvalid
         internal BorrowedJob(SafeHandle source)
         {
             _source = source;
+
             var borrowed = false;
             try
             {
                 source.DangerousAddRef(ref borrowed);
+
                 var value = source.DangerousGetHandle();
                 if (source.IsInvalid || value is 0 or -1)
                     throw new ArgumentException("A valid job handle is required.", nameof(source));
@@ -47,6 +49,7 @@ public class JobSafeHandle : SafeHandleZeroOrMinusOneIsInvalid
             {
                 if (borrowed)
                     source.DangerousRelease();
+
                 throw;
             }
         }

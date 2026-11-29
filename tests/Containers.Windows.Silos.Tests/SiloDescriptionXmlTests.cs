@@ -36,8 +36,7 @@ public sealed class SiloDescriptionXmlTests
     public void ParsesBuildXlEmptyDescription()
     {
         Assert.Equal(new SiloDescription(), SiloDescriptionXml.Parse("<container></container>"));
-        Assert.Equal(new SiloDescription(), SiloDescriptionXml.Parse(
-            "\ufeff<?xml version='1.0' encoding='UTF-16'?>\n<!--description-->\n<CONTAINER/>"));
+        Assert.Equal(new SiloDescription(), SiloDescriptionXml.Parse("\ufeff<?xml version='1.0' encoding='UTF-16'?>\n<!--description-->\n<CONTAINER/>"));
     }
 
     [Fact]
@@ -61,6 +60,7 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal("", job.SystemRoot);
         Assert.False(job.KillOnLastHandleClose);
         Assert.False(job.EnableThreadImpersonation);
+
         var files = Assert.IsType<FileSystemConfiguration>(description.FileSystem);
         var wci = Assert.IsType<WciConfiguration>(files.Wci);
         Assert.Equal("", wci.ScratchRoot);
@@ -68,12 +68,15 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal(0u, wci.NestingMode);
         Assert.Equal(new WciLayer(Guid.Empty, ""), Assert.Single(wci.Layers));
         Assert.Equal("", Assert.Single(files.Batches).ConfigurationPath);
+
         var objects = Assert.IsType<ObjectNamespaceConfiguration>(description.ObjectNamespace);
         Assert.False(objects.ShadowRoot);
         Assert.Equal("", Assert.Single(objects.Directories).Name);
         Assert.Equal(new ObjectSymlink(""), Assert.Single(objects.Symlinks));
+
         var hiveStack = Assert.Single(Assert.IsType<RegistryConfiguration>(description.Registry).HiveStacks);
         Assert.Equal(new RegistryHive(), Assert.Single(hiveStack.Hives));
+
         var noPayload = Assert.Single(Assert.Single(hiveStack.Keys).Values);
         Assert.Equal("", noPayload.Name);
         Assert.False(noPayload.HasPayload);
@@ -81,10 +84,12 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal("", description.NetworkCompartment);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<DriveMapping>>(description.Mounts));
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<PipeMapping>>(description.NamedPipes));
+
         var device = Assert.IsType<DeviceConfiguration>(description.Device);
         Assert.False(device.RequiresDriverStore);
         Assert.Empty(device.Categories);
         Assert.Empty(device.Instances);
+
         var hostFiles = Assert.IsType<DownlevelConfiguration>(description.Downlevel);
         Assert.Equal("", hostFiles.ContainerRoot);
         Assert.Null(hostFiles.BaseImagePath);
@@ -141,11 +146,7 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal(@"C:\scratch", wci.ScratchRoot);
         Assert.Equal(1u, wci.IsolationMode);
         Assert.Equal(1u, wci.NestingMode);
-        Assert.Equal(
-            [
-                new WciLayer(Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"), @"C:\parent"),
-                new WciLayer(Guid.Parse("11223344-5566-7788-99aa-bbccddeeff00"), @"C:\base"),
-            ], wci.Layers);
+        Assert.Equal([new WciLayer(Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"), @"C:\parent"), new WciLayer(Guid.Parse("11223344-5566-7788-99aa-bbccddeeff00"), @"C:\base"), ], wci.Layers);
         Assert.Empty(files.Bindings);
         Assert.Equal(@"C:\files & paths\config.bin", files.Batches[0].ConfigurationPath);
         Assert.Equal([@"C:\first", @"C:\second"], files.Batches[0].Exceptions);
@@ -158,14 +159,17 @@ public sealed class SiloDescriptionXmlTests
         Assert.True(objects.ShadowRoot);
         Assert.Equal(new ObjectSymlink("host")
         {
-            TargetSource = @"\??\HostLink", Scope = SymlinkScope.GlobalDropSilo, AccessMask = 0x220,
+            TargetSource = @"\??\HostLink",
+            Scope = SymlinkScope.GlobalDropSilo,
+            AccessMask = 0x220,
         }, Assert.Single(objects.Symlinks));
+
         var directory = Assert.Single(objects.Directories);
         Assert.Equal("Global??", directory.Name);
         Assert.Equal(@"\GLOBAL??", directory.SecurityDescriptorSource);
         Assert.Equal(DirectoryShadow.Required, directory.Shadow);
-        Assert.Equal(new ObjectSymlink("link") { Target = @"\Device\Target", Scope = SymlinkScope.Global },
-            Assert.Single(directory.Symlinks));
+        Assert.Equal(new ObjectSymlink("link") { Target = @"\Device\Target", Scope = SymlinkScope.Global }, Assert.Single(directory.Symlinks));
+
         var inner = Assert.Single(directory.Directories);
         Assert.Equal(DirectoryShadow.IfExists, inner.Shadow);
         Assert.Equal(SymlinkScope.Local, Assert.Single(inner.Symlinks).Scope);
@@ -203,19 +207,29 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal(new RegistrySymlink(@"\Registry\Key", @"\Registry\Target"), Assert.Single(registry.Symlinks));
         Assert.Equal(new RegistryRedirection(@"\Container")
         {
-            Target = @"\Host", HiveStack = "SOFTWARE", AccessMask = uint.MaxValue, Trusted = true, ExitNode = true,
+            Target = @"\Host",
+            HiveStack = "SOFTWARE",
+            AccessMask = uint.MaxValue,
+            Trusted = true,
+            ExitNode = true,
         }, Assert.Single(registry.Redirections));
 
         var stack = Assert.Single(registry.HiveStacks);
         Assert.Equal("SOFTWARE", stack.Name);
         Assert.Equal(new RegistryHive
         {
-            ExistingPath = @"\Registry\Machine\Software", ReadOnly = true, Immutable = true,
-            InheritTrust = true, TrustedHive = true, WriteThrough = true, FileAccessToken = 0xfffffffffffffabc,
+            ExistingPath = @"\Registry\Machine\Software",
+            ReadOnly = true,
+            Immutable = true,
+            InheritTrust = true,
+            TrustedHive = true,
+            WriteThrough = true,
+            FileAccessToken = 0xfffffffffffffabc,
         }, stack.Hives[0]);
         Assert.Equal(new RegistryHive
         {
-            FilePath = @"C:\hive", MountId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"),
+            FilePath = @"C:\hive",
+            MountId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"),
         }, stack.Hives[1]);
         Assert.Equal(["Old", "Older"], stack.DeleteKeys);
 
@@ -223,6 +237,7 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal("Root", key.Name);
         Assert.Equal(@"\Registry\Machine", key.SecurityDescriptorSource);
         Assert.True(key.Volatile);
+
         var child = Assert.Single(key.Keys);
         Assert.Equal("Child", child.Name);
         Assert.False(child.Volatile);
@@ -261,6 +276,7 @@ public sealed class SiloDescriptionXmlTests
             """);
         var device = Assert.IsType<DeviceConfiguration>(description.Device);
         Assert.True(device.RequiresDriverStore);
+
         var category = Assert.Single(device.Categories);
         Assert.Equal("Category", category.Name);
         Assert.Equal(
@@ -268,11 +284,13 @@ public sealed class SiloDescriptionXmlTests
                 new DeviceInterfaceClass(DeviceInterfaceClassType.ClassGuid, Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"), true),
                 new DeviceInterfaceClass(DeviceInterfaceClassType.Inherit, Guid.Empty, true),
             ], category.InterfaceClasses);
+
         var instance = Assert.Single(device.Instances);
         Assert.Equal("Device ID", instance.Id);
         Assert.Equal("PCI(1)", instance.LocationPath);
         Assert.Equal("COM1", instance.PortName);
         Assert.Equal(new DeviceInterfaceClass(DeviceInterfaceClassType.DeviceInstance, Guid.Empty, false), Assert.Single(instance.InterfaceClasses));
+
         var host = Assert.IsType<DownlevelConfiguration>(description.Downlevel);
         Assert.Equal(@"C:\base", host.BaseImagePath);
         Assert.Equal(@"C:\sandbox", host.ContainerRoot);
@@ -316,8 +334,7 @@ public sealed class SiloDescriptionXmlTests
     [InlineData("<container></other>")]
     [InlineData("<container a='1' a='2'/>")]
     [InlineData("<!DOCTYPE container [<!ENTITY value 'A'>]><container/>")]
-    public void RejectsMalformedXmlAndDtds(string xml) =>
-        Assert.Throws<XmlException>(() => SiloDescriptionXml.Parse(xml));
+    public void RejectsMalformedXmlAndDtds(string xml) => Assert.Throws<XmlException>(() => SiloDescriptionXml.Parse(xml));
 
     [Fact]
     public void MatchesNativeStringAndIntegerBoundaries()
@@ -325,6 +342,7 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal(new SiloDescription(), SiloDescriptionXml.Parse("<container/>trailing & invalid"));
         Assert.Equal(new SiloDescription(), SiloDescriptionXml.Parse("<container></container>\0<bad"));
         Assert.Throws<ArgumentNullException>(() => SiloDescriptionXml.Parse(null!));
+
         var overflow = SiloDescriptionXml.Parse("""
             <container><namespace><job><cpu rate="" weight="0"/><memory limit="18446744073709551616"/>
             <terminationpolicy>PermanentQuiescent</terminationpolicy></job></namespace></container>
@@ -332,6 +350,7 @@ public sealed class SiloDescriptionXmlTests
         Assert.Equal(new CpuConfiguration(), overflow.Cpu);
         Assert.Equal(ulong.MaxValue, overflow.MemoryLimit);
         Assert.False(overflow.KillOnLastHandleClose);
+
         var negative = SiloDescriptionXml.Parse("""
             <container><namespace><job><memory limit="-1"/></job></namespace></container>
             """).Job!;
@@ -341,10 +360,8 @@ public sealed class SiloDescriptionXmlTests
     [Fact]
     public void RejectsElementDepthAboveTheXmlLiteDefault()
     {
-        var directories = string.Concat(Enumerable.Repeat("<objdir>", 254))
-            + string.Concat(Enumerable.Repeat("</objdir>", 254));
-        var error = Assert.Throws<SiloException>(() => SiloDescriptionXml.Parse(
-            "<container><namespace><ob>" + directories + "</ob></namespace></container>"));
+        var directories = string.Concat(Enumerable.Repeat("<objdir>", 254)) + string.Concat(Enumerable.Repeat("</objdir>", 254));
+        var error = Assert.Throws<SiloException>(() => SiloDescriptionXml.Parse("<container><namespace><ob>" + directories + "</ob></namespace></container>"));
         Assert.Equal(unchecked((int)0xc00cee81), error.HResult);
     }
 

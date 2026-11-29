@@ -13,6 +13,7 @@ internal static unsafe class NativeBuffer
     internal static UNICODE_STRING UnicodeString(char* buffer, int length)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(length, ushort.MaxValue / sizeof(char) - 1);
+
         var s = new UNICODE_STRING
         {
             Length = checked((ushort)(length * sizeof(char))),
@@ -35,8 +36,9 @@ internal static unsafe class NativeBuffer
         return objectAttributes;
     }
 
-    internal static Span<byte> AsBytes<T>(this ref T value) where T : unmanaged =>
-        MemoryMarshal.AsBytes(new Span<T>(ref value));
+    internal static Span<byte> AsBytes<T>(this ref T value)
+        where T : unmanaged
+        => MemoryMarshal.AsBytes(new Span<T>(ref value));
 
     internal static NativeScratchBuffer<byte> Strings<T>(Span<byte> stackBuffer, scoped in T header, params ReadOnlySpan<string> strings)
         where T : unmanaged
@@ -65,7 +67,8 @@ internal static unsafe class NativeBuffer
     }
 }
 
-internal readonly ref struct NativeScratchBuffer<T> where T : unmanaged
+internal readonly ref struct NativeScratchBuffer<T>
+    where T : unmanaged
 {
     private readonly T[]? _rented;
     internal Span<T> Span { get; }

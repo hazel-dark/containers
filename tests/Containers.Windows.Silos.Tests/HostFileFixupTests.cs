@@ -25,10 +25,12 @@ public sealed class HostFileFixupTests
 #if SILO2025
         Assert.Equal(candidates.SelectMany(name => name == "missing" ? [Container + name] : new[] { Container + name, Host + name }), calls.Probes);
         Assert.All(calls.Flags, flag => Assert.Equal(0u, flag));
+
         var mapped = candidates.Where(name => name != "missing" && name != "no-source");
 #else
         Assert.Equal(candidates.Select(name => Container + name), calls.Probes);
         Assert.All(calls.Flags, flag => Assert.Equal(4u, flag));
+
         var mapped = candidates.Where(name => name != "missing");
 #endif
         Assert.Equal(mapped.Select(name => (Container + name, Host + name)), calls.Bindings);
@@ -60,11 +62,7 @@ public sealed class HostFileFixupTests
     public void CatalogHintValueStartsAfterTheTerminatedEaName()
     {
         // Eight-byte FILE_FULL_EA_INFORMATION prefix, the 15-byte EA name and its NUL.
-        byte[] entry = [
-            0, 0, 0, 0, 0, 15, 6, 0,
-            .. "$CI.CatalogHint"u8, 0,
-            1, 0, 2, 0, 0xc3, 0xa9
-        ];
+        byte[] entry = [0, 0, 0, 0, 0, 15, 6, 0, .. "$CI.CatalogHint"u8, 0, 1, 0, 2, 0, 0xc3, 0xa9];
         Assert.Equal("é\0", NativeApi.DecodeCatalogHint(entry));
         Assert.Null(NativeApi.DecodeCatalogHint(entry.AsSpan(0, entry.Length - 1)));
     }
@@ -133,6 +131,7 @@ public sealed class HostFileFixupTests
             Assert.Equal(45, informationClass);
             Assert.Equal(16u, length);
             Assert.Equal((nuint)0, (nuint)data & 15);
+
             var name = *(UNICODE_STRING*)data;
             Assert.Equal((ushort)2, name.Length);
             SystemRoot = (new string(name.Buffer, 0, name.Length / 2), name.Length, name.MaximumLength);

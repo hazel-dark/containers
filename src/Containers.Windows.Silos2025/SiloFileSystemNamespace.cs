@@ -11,13 +11,11 @@ public static class SiloFileSystemNamespace
     /// Creates or migrates a filesystem union and optionally applies Bind Filter batches
     /// to a borrowed silo job. The scratch path must contain a braced mount GUID.
     /// </summary>
-    public static void Setup(string scratchRoot,
-        IReadOnlyList<WciLayer> layers,
-        IReadOnlyList<BindBatch>? batches = null,
-        JobSafeHandle? job = null)
+    public static void Setup(string scratchRoot, IReadOnlyList<WciLayer> layers, IReadOnlyList<BindBatch>? batches = null, JobSafeHandle? job = null)
     {
         ArgumentNullException.ThrowIfNull(scratchRoot);
         ArgumentNullException.ThrowIfNull(layers);
+
         var borrowed = false;
         try
         {

@@ -37,6 +37,7 @@ public sealed unsafe class PlatformProviderTests
     {
         var calls = new Provider();
         calls.DeviceErrors[failedCode] = error;
+
         var api = new NativeApi(calls);
         void Setup() => api.SetupMounts(Job, [new DriveMapping('x', "TΩ🙂"), new DriveMapping('y', "U")]);
 
@@ -80,7 +81,7 @@ public sealed unsafe class PlatformProviderTests
         calls.SourceRequired = required;
         new NativeApi(calls).SetupObjects(Job, new ObjectNamespaceConfiguration
         {
-            Symlinks = [new ObjectSymlink("copy") { TargetSource = @"\source" }, new ObjectSymlink("after") { Target = "direct" }]
+            Symlinks = [new ObjectSymlink("copy") { TargetSource = @"\source" }, new ObjectSymlink("after") { Target = "direct" }],
         });
         Assert.Equal((ushort)0x104, Assert.Single(calls.SourceSizes));
         Assert.Equal(("after", "direct"), Assert.Single(calls.Links));
@@ -96,6 +97,7 @@ public sealed unsafe class PlatformProviderTests
     {
         var calls = new Provider();
         calls.PipeStatus = fail ? Denied : 0;
+
         var api = new NativeApi(calls);
         void Setup() => api.SetupPipes(Job, map ? [new PipeMapping("A🙂", "B")] : []);
         if (fail)
@@ -122,10 +124,8 @@ public sealed unsafe class PlatformProviderTests
         var api = new NativeApi(calls);
         api.SetupPipes(Job, [new PipeMapping(new string('n', 0xfff3 / 2), new string('t', 0xffff / 2))]);
         Assert.StartsWith("0C00F2FFFEFFFEFF01000000", calls.PipeControls[1].Input);
-        Assert.Equal(unchecked((int)0xc000000d), Assert.Throws<SiloException>(() => api.SetupPipes(Job,
-            [new PipeMapping(new string('n', 0xfff3 / 2 + 1), "t")])).NtStatus);
-        Assert.Equal(unchecked((int)0xc000000d), Assert.Throws<SiloException>(() => api.SetupPipes(Job,
-            [new PipeMapping("n", new string('t', 0xffff / 2 + 1))])).NtStatus);
+        Assert.Equal(unchecked((int)0xc000000d), Assert.Throws<SiloException>(() => api.SetupPipes(Job, [new PipeMapping(new string('n', 0xfff3 / 2 + 1), "t")])).NtStatus);
+        Assert.Equal(unchecked((int)0xc000000d), Assert.Throws<SiloException>(() => api.SetupPipes(Job, [new PipeMapping("n", new string('t', 0xffff / 2 + 1))])).NtStatus);
     }
 
     [Theory]
@@ -137,16 +137,17 @@ public sealed unsafe class PlatformProviderTests
         var calls = new Registry();
         calls.OpenStatus = openFails ? Denied : 0;
         calls.DeviceErrors[0x220018] = 5;
+
         var api = new NativeApi(calls);
 
         api.CleanupRegistry(Job);
         Assert.Empty(calls.Closed);
+
         var item = Assert.Single(log.Events, e => e.EventName == "RegistryCleanupFailed");
         Assert.Equal(openFails ? Denied : 0, item.Payload![1]);
         Assert.Equal(openFails ? 0 : 5, item.Payload[2]);
-        var expectedHResult = openFails && !OperatingSystem.IsWindows()
-            ? SiloException.MapNtStatus(Denied, 0)
-            : SiloException.FromWin32(5);
+
+        var expectedHResult = openFails && !OperatingSystem.IsWindows() ? SiloException.MapNtStatus(Denied, 0) : SiloException.FromWin32(5);
         Assert.Equal(expectedHResult, item.Payload[3]);
         if (openFails)
             Assert.Empty(calls.Devices);
@@ -163,13 +164,12 @@ public sealed unsafe class PlatformProviderTests
         var calls = new Registry();
         calls.DeviceErrors[registered ? 0x22000cu : 0x220004u] = 5;
         calls.DeviceErrors[0x220018] = 32;
+
         var api = new NativeApi(calls);
-        var error = Assert.Throws<SiloException>(() =>
-            api.SetupRegistry(Job, new RegistryConfiguration { Redirections = [new RegistryRedirection("a") { Target = "b" }] }));
+        var error = Assert.Throws<SiloException>(() => api.SetupRegistry(Job, new RegistryConfiguration { Redirections = [new RegistryRedirection("a") { Target = "b" }] }));
 
         Assert.Equal(5, error.Win32Error);
-        Assert.Equal(registered ? new uint[] { 0x220004, 0x22000c, 0x220018 } : [0x220004],
-            calls.Controls.Select(c => c.Code));
+        Assert.Equal(registered ? new uint[] { 0x220004, 0x22000c, 0x220018 } : [0x220004], calls.Controls.Select(c => c.Code));
         Assert.Equal(registered ? 1 : 0, log.Events.Count(e => e.EventName == "RegistryCleanupFailed"));
         Assert.All(calls.Controls, call => Assert.Equal((long)JobValue, BinaryPrimitives.ReadInt64LittleEndian(call.Input)));
         Assert.All(calls.Devices, handle => Assert.True(handle.IsClosed));
@@ -180,6 +180,7 @@ public sealed unsafe class PlatformProviderTests
     public void RootAndHiveUseLowercaseUnbracedGuidAndAppendLiteralSuffix()
     {
         const string expected = @"\Registry\WC\Silo1234abcd-789a-bcde-f123-abcdef102abc";
+
         var calls = new Registry();
         var api = new NativeApi(calls);
         using var job = new JobSafeHandle(JobValue, ownsHandle: false);
@@ -190,12 +191,14 @@ public sealed unsafe class PlatformProviderTests
         api.SetupRegistry(Job, new RegistryConfiguration
         {
             HiveStacks = [stack],
-            Redirections = [new RegistryRedirection("b") { HiveStack = "sTåCK🙂" }]
+            Redirections = [new RegistryRedirection("b") { HiveStack = "sTåCK🙂" }],
         });
+
         var mounted = expected + stack.Name;
         var hive = Assert.Single(calls.Controls, c => c.Code == 0x220008).Input;
         Assert.Equal(mounted.Length * 2, BinaryPrimitives.ReadUInt16LittleEndian(hive.AsSpan(0x14)));
         Assert.Equal(Encoding.Unicode.GetBytes(mounted + "a"), hive[0x28..]);
+
         var redirect = Assert.Single(calls.Controls, c => c.Code == 0x22000c).Input;
         Assert.Equal(mounted.Length * 2, BinaryPrimitives.ReadUInt16LittleEndian(redirect.AsSpan(0x0a)));
         Assert.Equal(Encoding.Unicode.GetBytes("b" + mounted), redirect[0x14..]);
@@ -209,6 +212,7 @@ public sealed unsafe class PlatformProviderTests
         var excessive = maximum + "x";
         using var redirect = NativeApi.PackRegistryRedirection(stackalloc byte[256], Job, new RegistryRedirection(maximum), maximum);
         Assert.Equal("FEFFFEFF", Convert.ToHexString(redirect.Span.Slice(8, 4)));
+
         using var records = NativeApi.PackRuntimeVirtualKeys(stackalloc byte[512], Job, [new RuntimeVirtualKey(maximum, "A"), new RuntimeVirtualKey("B", maximum)]);
         Assert.Equal("FEFF020000000000", Convert.ToHexString(records.Span.Slice(16, 8)));
         Assert.Equal("0200FEFF00000000", Convert.ToHexString(records.Span.Slice(16 + 12 + 0xfffe + 2, 8)));
@@ -218,6 +222,7 @@ public sealed unsafe class PlatformProviderTests
         Assert.Equal(Overflow, Assert.Throws<SiloException>(() => PackRedirection("", excessive)).NtStatus);
         Assert.Equal(Overflow, Assert.Throws<SiloException>(() => PackKeys([new RuntimeVirtualKey(excessive, "")])).NtStatus);
         Assert.Equal(Overflow, Assert.Throws<SiloException>(() => PackKeys([new RuntimeVirtualKey("", excessive)])).NtStatus);
+
         var repeated = Enumerable.Repeat(new RuntimeVirtualKey(maximum, maximum), 17000).ToArray();
         Assert.Equal(Overflow, Assert.Throws<SiloException>(() => PackKeys(repeated)).NtStatus);
 
@@ -241,10 +246,11 @@ public sealed unsafe class PlatformProviderTests
         var calls = new Registry();
         calls.TreeOpenStatus = status == Missing ? status : 0;
         calls.EnumerationStatus = status == TooSmall ? status : 0;
+
         var api = new NativeApi(calls);
         var config = new RegistryConfiguration
         {
-            HiveStacks = [new RegistryHiveStack("tree") { Hives = [new RegistryHive { ExistingPath = @"\Base" }], DeleteKeys = ["parent"] }]
+            HiveStacks = [new RegistryHiveStack("tree") { Hives = [new RegistryHive { ExistingPath = @"\Base" }], DeleteKeys = ["parent"] }],
         };
         if (status == Missing)
         {
@@ -254,8 +260,7 @@ public sealed unsafe class PlatformProviderTests
         }
         else
         {
-            Assert.Equal(status == TooSmall ? TooSmall : CannotDelete,
-                Assert.Throws<SiloException>(() => api.SetupRegistry(Job, config)).NtStatus);
+            Assert.Equal(status == TooSmall ? TooSmall : CannotDelete, Assert.Throws<SiloException>(() => api.SetupRegistry(Job, config)).NtStatus);
             Assert.Equal(status == TooSmall ? new uint[] { 0 } : [0, 1, 2], calls.Indices);
             Assert.Equal(status == TooSmall ? [] : new[] { @"\Base\parent\A", @"\Base\parent\C", @"\Base\parent" }, calls.Deleted);
         }
@@ -268,7 +273,7 @@ public sealed unsafe class PlatformProviderTests
         new NativeApi(calls).SetupRegistry(Job, new RegistryConfiguration
         {
             HiveStacks = [new RegistryHiveStack("tree") { Hives = [new RegistryHive { ExistingPath = @"\Base" }], Keys = [new RegistryKeyConfiguration("key")] }],
-            Symlinks = [new RegistrySymlink("link", "dest")]
+            Symlinks = [new RegistrySymlink("link", "dest")],
         });
         Assert.Equal(new[] { ("key", true), ("link", false), ("link", false) }, calls.KeyCreates);
         Assert.Equal("link", Assert.Single(calls.Deleted));
@@ -285,9 +290,10 @@ public sealed unsafe class PlatformProviderTests
         using var log = new ProviderLog();
         var calls = new Object();
         calls.SourceStatus = status;
+
         var config = new ObjectNamespaceConfiguration
         {
-            Symlinks = [new ObjectSymlink("copy") { TargetSource = @"\source" }, new ObjectSymlink("after") { Target = @"\direct" }]
+            Symlinks = [new ObjectSymlink("copy") { TargetSource = @"\source" }, new ObjectSymlink("after") { Target = @"\direct" }],
         };
         new NativeApi(calls).SetupObjects(Job, config);
         if (status == 0)
@@ -300,6 +306,7 @@ public sealed unsafe class PlatformProviderTests
         else
         {
             Assert.Empty(calls.SourceSizes);
+
             var item = Assert.Single(log.Events, e => e.EventName == "ObjectLinkSourceFailed");
             Assert.Equal("copy", item.Payload![0]);
             Assert.Equal(@"\source", item.Payload[1]);
@@ -317,9 +324,10 @@ public sealed unsafe class PlatformProviderTests
         var calls = new Object();
         calls.LinkStatus = collision ? Collision : 0;
         calls.ScopeStatus = Denied;
+
         var config = new ObjectNamespaceConfiguration
         {
-            Symlinks = [new ObjectSymlink("scoped") { TargetSource = @"\source", Scope = SymlinkScope.GlobalDropSilo }]
+            Symlinks = [new ObjectSymlink("scoped") { TargetSource = @"\source", Scope = SymlinkScope.GlobalDropSilo }],
         };
         void Setup() => new NativeApi(calls).SetupObjects(Job, config);
         if (collision)
@@ -344,6 +352,7 @@ public sealed unsafe class PlatformProviderTests
         var parsed = SiloDescriptionXml.Parse("<container><namespace><ob><objdir name='private' clonesd=''/></ob></namespace></container>");
         var objects = Assert.IsType<ObjectNamespaceConfiguration>(parsed.ObjectNamespace);
         Assert.Equal("", Assert.Single(objects.Directories).SecurityDescriptorSource);
+
         var calls = new Object();
         new NativeApi(calls).SetupObjects(Job, objects);
         Assert.Equal(new[] { "create:private:0", "close:42", "close:20" }, calls.Trace);
@@ -361,7 +370,7 @@ public sealed unsafe class PlatformProviderTests
         new NativeApi(calls).SetupObjects(Job, new ObjectNamespaceConfiguration
         {
             ShadowRoot = shadowRoot,
-            Directories = global.HasValue ? [new ObjectDirectory("Global??") { Shadow = global.Value }] : []
+            Directories = global.HasValue ? [new ObjectDirectory("Global??") { Shadow = global.Value }] : [],
         });
 
         var expected = new byte[16];
@@ -376,14 +385,14 @@ public sealed unsafe class PlatformProviderTests
         var api = new NativeApi(calls);
         api.SetupObjects(Job, new ObjectNamespaceConfiguration
         {
-            Directories = [new ObjectDirectory("shadow") { Shadow = DirectoryShadow.Required, Directories = [new ObjectDirectory("child")] }]
+            Directories = [new ObjectDirectory("shadow") { Shadow = DirectoryShadow.Required, Directories = [new ObjectDirectory("child")] }],
         });
         Assert.Equal(new[] { "create:shadow:30", "close:30", "create:child:0", "close:42", "close:41", "close:20" }, calls.Trace);
 
         using var log = new ProviderLog();
         calls.SecuritySizeStatus = 1;
-        var error = Assert.Throws<InvalidDataException>(() => api.SetupObjects(Job,
-            new ObjectNamespaceConfiguration { Symlinks = [new ObjectSymlink("name") { Target = "path" }] }));
+
+        var error = Assert.Throws<InvalidDataException>(() => api.SetupObjects(Job, new ObjectNamespaceConfiguration { Symlinks = [new ObjectSymlink("name") { Target = "path" }] }));
         Assert.Equal(1, error.Data["NtStatus"]);
         Assert.Equal(1, calls.SecurityCalls);
         Assert.Contains((nint)32, calls.Closed);
@@ -397,6 +406,7 @@ public sealed unsafe class PlatformProviderTests
         calls.BindError = 5;
         calls.DeleteError = 32;
         calls.Compartment = 37;
+
         using var log = new ProviderLog(entry =>
         {
             if (entry.EventName == "NetworkCleanupFailed")
@@ -479,6 +489,7 @@ public sealed unsafe class PlatformProviderTests
                 Assert.True(returned != null);
                 Assert.Equal(0x34u, length);
                 const string root = @"\Silos\7";
+
                 var buffer = (char*)((byte*)data + 0x10);
                 root.AsSpan().CopyTo(new Span<char>(buffer, root.Length));
                 *(UNICODE_STRING*)data = NativeBuffer.UnicodeString(buffer, root.Length);
@@ -508,6 +519,7 @@ public sealed unsafe class PlatformProviderTests
         {
             Assert.Equal(Id, entry->Guid);
             Assert.Equal(0xff, entry->Flags);
+
             var description = new ReadOnlySpan<char>(entry->Description, 257);
             var terminator = description.IndexOf('\0');
             Assert.InRange(terminator, 0, 256);
@@ -615,12 +627,14 @@ public sealed unsafe class PlatformProviderTests
 
             if (name.Length == @"\Base\parent\".Length + 1)
                 children.Remove(name[^1..]);
+
             return 0;
         }
 
         internal override int CreateKey(nint* key, uint access, OBJECT_ATTRIBUTES* attributes, uint options, uint* disposition)
         {
             Assert.Equal(0, *key);
+
             var name = Read(attributes->ObjectName);
             KeyCreates.Add((name, disposition == null));
             if (disposition == null)

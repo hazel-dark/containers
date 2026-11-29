@@ -26,8 +26,7 @@ public sealed unsafe class SiloTerminationNotification : IDisposable
     }
 
     /// <summary>Receives the reasons dispatched by the native callback until the subscription is detached.</summary>
-    public IAsyncEnumerable<SiloTerminationReason> ReadAsync(CancellationToken cancellationToken = default) =>
-        _state.Reasons.Reader.ReadAllAsync(cancellationToken);
+    public IAsyncEnumerable<SiloTerminationReason> ReadAsync(CancellationToken cancellationToken = default) => _state.Reasons.Reader.ReadAllAsync(cancellationToken);
 
     /// <summary>Detaches the completion port association and waits for currently queued callbacks.</summary>
     /// <remarks>After the wait a new subscription may attach. Dispose still releases this subscription's
@@ -135,6 +134,7 @@ public sealed unsafe class SiloTerminationNotification : IDisposable
 
             _state.Api.WaitForJobNotification(handle);
             _detached = true;
+
             // TpWait clears the TP object's saved job and drains callbacks. Its later
             // TpRelease cannot clear the association of a new managed registration.
             _registrations.Release(_state.Job);

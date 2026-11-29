@@ -29,9 +29,7 @@ public sealed class SiloException : Exception
         if (status == NTSTATUS.STATUS_NO_MEMORY)
             return HRESULT.E_OUTOFMEMORY;
 
-        return dosError == 0 || dosError == (uint)WIN32_ERROR.ERROR_MR_MID_NOT_FOUND
-            ? status | (int)FACILITY_CODE.FACILITY_NT_BIT
-            : FromWin32(unchecked((int)dosError));
+        return dosError == 0 || dosError == (uint)WIN32_ERROR.ERROR_MR_MID_NOT_FOUND ? status | (int)FACILITY_CODE.FACILITY_NT_BIT : FromWin32(unchecked((int)dosError));
     }
 
     internal static void CheckNt(int status, string operation)

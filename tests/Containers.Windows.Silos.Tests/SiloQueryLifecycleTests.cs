@@ -154,16 +154,19 @@ public sealed class SiloQueryLifecycleTests
                 Assert.True(Id.TryWriteBytes(new Span<byte>(data, (int)length)));
                 return IdStatus;
             }
+
             if (informationClass == 3)
             {
                 Assert.Equal(0x10u, length);
                 Assert.True(returned == null);
+
                 var payload = new Span<byte>(data, (int)length);
                 Assert.Equal("00000000010000000000000000000000", Convert.ToHexString(payload));
                 BinaryPrimitives.WriteUInt32LittleEndian(payload, AssignedProcesses);
                 BinaryPrimitives.WriteUInt32LittleEndian(payload[4..], 0);
                 return 1;
             }
+
             if (informationClass == 0x26)
             {
 #if SILO2025
@@ -180,7 +183,9 @@ public sealed class SiloQueryLifecycleTests
             *returned = 0x1400;
             if (length < 0x2000)
                 return BufferTooSmall;
+
             const string root = @"\Silos\7";
+
             var buffer = (char*)((byte*)data + 0x10);
             root.AsSpan().CopyTo(new Span<char>(buffer, root.Length));
             *(UNICODE_STRING*)data = NativeBuffer.UnicodeString(buffer, root.Length);
@@ -192,6 +197,7 @@ public sealed class SiloQueryLifecycleTests
         internal override SafeFileHandle OpenRegistryDriver()
         {
             Trace.Add("registry-open");
+
             var device = new SafeFileHandle(0x789, ownsHandle: false);
             Devices.Add(device);
             return device;
@@ -207,7 +213,10 @@ public sealed class SiloQueryLifecycleTests
                 BinaryPrimitives.WriteInt64LittleEndian(output, Key);
             }
             else
+            {
                 Assert.True(output.IsEmpty);
+            }
+
             return code == 0x220018 ? RegistryCleanupError : 0;
         }
     }

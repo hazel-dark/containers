@@ -25,6 +25,7 @@ internal sealed unsafe partial class NativeApi
 
         var jobValue = job.DangerousGetHandle();
         Ioctl(driver, WcVRegRegisterJob, jobValue.AsBytes());
+
         try
         {
             foreach (var stack in configuration.HiveStacks)
@@ -247,6 +248,7 @@ internal sealed unsafe partial class NativeApi
             var name = NativeBuffer.UnicodeString(p, configuration.Name.Length);
             var attributes = NativeBuffer.ObjectAttributes(&name, parent, security: sd);
             nint key = 0;
+
             try
             {
                 var status = _platform.CreateKey(&key, (uint)REG_SAM_FLAGS.KEY_ALL_ACCESS, &attributes, (uint)(configuration.Volatile ? REG_OPEN_CREATE_OPTIONS.REG_OPTION_VOLATILE : REG_OPEN_CREATE_OPTIONS.REG_OPTION_NON_VOLATILE), null);
@@ -290,6 +292,7 @@ internal sealed unsafe partial class NativeApi
             {
                 nint key = 0;
                 uint disposition = 0;
+
                 try
                 {
                     SiloException.CheckNt(
@@ -373,6 +376,7 @@ internal sealed unsafe partial class NativeApi
                         break;
 
                     SiloException.CheckNt(status, "NtEnumerateKey");
+
                     var basic = (KEY_BASIC_INFORMATION*)bytes;
                     var name = (char*)&basic->Name;
                     var nameSize = basic->NameLength;
@@ -430,8 +434,7 @@ internal sealed unsafe partial class NativeApi
                 return Wdk.NtOpenKey((HANDLE*)output, access, attributes);
         }
 
-        internal virtual int CreateKey(nint* key, uint access, OBJECT_ATTRIBUTES* attributes, uint options, uint* disposition)
-            => Wdk.NtCreateKey((HANDLE*)key, access, attributes, 0, null, options, disposition);
+        internal virtual int CreateKey(nint* key, uint access, OBJECT_ATTRIBUTES* attributes, uint options, uint* disposition) => Wdk.NtCreateKey((HANDLE*)key, access, attributes, 0, null, options, disposition);
 
         internal virtual int DeleteKey(nint key) => Wdk.NtDeleteKey((HANDLE)key);
 
@@ -447,7 +450,6 @@ internal sealed unsafe partial class NativeApi
                 return Wdk.NtEnumerateKey((HANDLE)key, index, (KEY_INFORMATION_CLASS)informationClass, data, length, returned);
         }
 
-        internal virtual int SetValue(nint key, UNICODE_STRING* name, uint type, void* data, uint length)
-            => Wdk.NtSetValueKey((HANDLE)key, name, 0, type, data, length);
+        internal virtual int SetValue(nint key, UNICODE_STRING* name, uint type, void* data, uint length) => Wdk.NtSetValueKey((HANDLE)key, name, 0, type, data, length);
     }
 }

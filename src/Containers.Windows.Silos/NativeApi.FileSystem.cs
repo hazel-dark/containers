@@ -18,6 +18,7 @@ internal sealed unsafe partial class NativeApi
             return;
 
         _ = IsServer(job);
+
         var hr = DetachWciVolume(volumePath);
         if (hr < 0)
             SiloEventSource.Log.WciDetachFailed(volumePath, hr);
@@ -174,6 +175,8 @@ internal sealed unsafe partial class NativeApi
         {
             Pooled = ArrayPool<nint>.Shared.Rent(strings.Count);
             Pointers = Pooled.AsSpan(0, strings.Count);
+            Pointers.Clear();
+
             try
             {
                 for (var i = 0; i < Pointers.Length; i++)
@@ -199,15 +202,12 @@ internal sealed unsafe partial class NativeApi
         {
             if (Pooled is null)
                 return;
-            
-            ArrayPool<nint>.Shared.Return(Pooled);
-            
-            for (var i = 0; i < Pointers.Length; i++)
-            {
-                NativeMemory.Free((void*)Pointers[i]);
-                Pointers[i] = 0;
-            }
 
+            for (var i = 0; i < Pointers.Length; i++)
+                NativeMemory.Free((void*)Pointers[i]);
+
+            Pointers.Clear();
+            ArrayPool<nint>.Shared.Return(Pooled);
             this = default;
         }
     }

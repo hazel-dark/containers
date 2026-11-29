@@ -17,6 +17,7 @@ internal sealed unsafe partial class NativeApi : IJobNotificationApi
         var error = GetLastErrorOrDefault();
         if (error != (int)WIN32_ERROR.ERROR_NOT_SAME_OBJECT)
             SiloException.CheckWin32(error, "CompareObjectHandles");
+
         return false;
     }
 
@@ -27,6 +28,7 @@ internal sealed unsafe partial class NativeApi : IJobNotificationApi
         using (duplicate)
         {
             SiloException.CheckNt(status, "Duplicate silo job for notification");
+
             // CsWin32 projects the duplicate as a SafeFileHandle. Transfer its single owned reference.
             var result = new JobSafeHandle(duplicate.DangerousGetHandle(), ownsHandle: true);
             duplicate.SetHandleAsInvalid();

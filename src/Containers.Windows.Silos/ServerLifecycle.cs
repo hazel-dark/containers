@@ -35,8 +35,7 @@ internal sealed unsafe partial class NativeApi
         internal virtual bool IsUtilityVm() => UtilityVm.Value;
     }
 
-    private bool HostFileMappingExists(string destination, string source)
-        => _platform.FindFixupFile(destination, FIND_FIRST_EX_FLAGS.FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY);
+    private bool HostFileMappingExists(string destination, string source) => _platform.FindFixupFile(destination, FIND_FIRST_EX_FLAGS.FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY);
 
     private static bool ReadIsUtilityVm()
     {
@@ -75,6 +74,7 @@ internal sealed unsafe partial class NativeApi
     private static ImagePolicy ReadImagePolicy()
     {
         uint container = 0, host = 0, skipCheck = 0, downlevel = 0;
+
         var table = stackalloc RegistryQueryEntry[5];
         fixed (char* c = "ContainerMinimumLCU", h = "HostMinimumLCU", s = "SkipVersionCheck", d = "AllowDownlevelContainer")
         {

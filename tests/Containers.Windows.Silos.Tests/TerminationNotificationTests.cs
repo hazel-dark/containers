@@ -27,8 +27,7 @@ public sealed class TerminationNotificationTests
         registration.Dispose();
 
         Assert.Equal([SiloTerminationReason.NormalExit, SiloTerminationReason.UnexpectedExit, SiloTerminationReason.Reboot], await ReadAll(registration));
-        Assert.Equal(["id", "duplicate", "set:16", "allocate", "id", "mode", "id", "mode", "id", "mode",
-            "wait", "id", "mode", "release", "close"], api.Calls);
+        Assert.Equal(["id", "duplicate", "set:16", "allocate", "id", "mode", "id", "mode", "id", "mode", "wait", "id", "mode", "release", "close"], api.Calls);
         Assert.Equal(Job, api.Queries.First());
         Assert.All(api.Queries.Skip(1), alias => Assert.NotEqual(Job, alias));
     }
@@ -106,6 +105,7 @@ public sealed class TerminationNotificationTests
     {
         var api = new RecordingNotifications(InvalidParameter, 0);
         using (api.Register(Job)) { }
+
         Assert.Equal(["id", "duplicate", "set:16", "allocate", "set:7", "allocate", "wait", "release", "close"], api.Calls);
     }
 
@@ -128,6 +128,7 @@ public sealed class TerminationNotificationTests
         Assert.Equal(expected.Split(','), api.Calls);
 
         api.FailAt = null;
+
         using var retry = api.Register(Alias);
         Assert.NotEqual(0, api.AttachedTo(Job));
     }
@@ -179,13 +180,14 @@ public sealed class TerminationNotificationTests
             {
                 allocating.Set();
                 Assert.True(resumeAllocation.Wait(Timeout));
-            }
+            },
         };
 
         var attaching = Task.Run(() => api.Register(Job));
         try
         {
             Assert.True(allocating.Wait(Timeout));
+
             var overlap = await Task.Run(() => Record.Exception(() => api.Register(Alias))).WaitAsync(Timeout);
             Assert.IsType<InvalidOperationException>(overlap);
             Assert.Equal(1, api.Calls.Count(call => call == "allocate"));
@@ -219,6 +221,7 @@ public sealed class TerminationNotificationTests
         {
             if (job == Job || job == Alias)
                 return;
+
             callbackEntered.Set();
             Assert.True(resumeCallback.Wait(Timeout));
         };
@@ -227,13 +230,20 @@ public sealed class TerminationNotificationTests
         var callback = Task.CompletedTask;
         Task? contender = null;
         Exception? contenderFailure = null;
+
         try
         {
             Assert.True(drainEntered.Wait(Timeout));
             callback = RunConcurrently(() =>
             {
-                try { api.Send(notification, 1, unchecked((nint)0x80000031), 0); }
-                finally { callbackDone.Set(); }
+                try
+                {
+                    api.Send(notification, 1, unchecked((nint)0x80000031), 0);
+                }
+                finally
+                {
+                    callbackDone.Set();
+                }
             });
             Assert.True(callbackEntered.Wait(Timeout));
             contender = RunConcurrently(() =>
@@ -266,6 +276,7 @@ public sealed class TerminationNotificationTests
             Assert.IsType<ObjectDisposedException>(contenderFailure);
         else
             Assert.Null(contenderFailure);
+
         Assert.Equal([SiloTerminationReason.Reboot], await ReadAll(first));
         Assert.Equal(["mode", "release", "close"], api.Calls.TakeLast(3));
         Assert.Equal(1, api.Calls.Count(call => call == "wait"));
@@ -273,12 +284,12 @@ public sealed class TerminationNotificationTests
         Assert.Equal(1, api.Calls.Count(call => call == "close"));
 
         api.DuringWait = null;
+
         using var successor = api.Register(Alias);
         Assert.NotEqual(notification, api.AttachedTo(Job));
     }
 
-    private static Task RunConcurrently(Action action) =>
-        Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    private static Task RunConcurrently(Action action) => Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private static async Task<List<SiloTerminationReason>> ReadAll(SiloTerminationNotification registration)
     {
@@ -286,6 +297,7 @@ public sealed class TerminationNotificationTests
         List<SiloTerminationReason> reasons = [];
         await foreach (var reason in registration.ReadAsync(timeLimit.Token))
             reasons.Add(reason);
+
         return reasons;
     }
 
@@ -353,15 +365,19 @@ public sealed class TerminationNotificationTests
         {
             Assert.True(duplicates.ContainsKey(job.DangerousGetHandle()));
             if (informationClass == 0x10)
+            {
                 Assert.Equal("10200000", Convert.ToHexString(data));
+            }
             else
             {
                 Assert.Equal(7, informationClass);
                 Assert.Equal(new byte[16], data.ToArray());
             }
+
             Record($"set:{informationClass}");
             if (informationClass == 7)
                 ports.TryRemove(ObjectFor(job.DangerousGetHandle()), out _);
+
             return 0;
         }
 
@@ -377,9 +393,11 @@ public sealed class TerminationNotificationTests
                 var result = (nint)Interlocked.Increment(ref nextNotification);
                 if (!ports.TryAdd(ObjectFor(job.DangerousGetHandle()), result))
                     return InvalidParameter;
+
                 Assert.True(notifications.TryAdd(result, new Packet(job.DangerousGetHandle(), callback, context)));
                 notification = result;
             }
+
             return status;
         }
 

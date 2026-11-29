@@ -102,11 +102,9 @@ internal sealed unsafe partial class NativeApi
         }
     }
 
-    private static string UnionConfigPath(string mountPath)
-        => AppendUnionPath(mountPath, @"Windows\container_tombstones.json");
+    private static string UnionConfigPath(string mountPath) => AppendUnionPath(mountPath, @"Windows\container_tombstones.json");
 
-    private static string AppendUnionPath(string root, string relative)
-        => root.EndsWith('\\') ? root + relative : root + "\\" + relative;
+    private static string AppendUnionPath(string root, string relative) => root.EndsWith('\\') ? root + relative : root + "\\" + relative;
 
     private static string BeforeTerminator(string path)
     {
@@ -126,6 +124,7 @@ internal sealed unsafe partial class NativeApi
         {
             nint hive = 0;
             Exception? primaryFailure = null;
+
             try
             {
                 CheckOfflineStatus(NativeMethods.CreateOfflineHive(out hive, DeltaHiveFormat), "ORCreateHiveEx");
@@ -177,6 +176,7 @@ internal sealed unsafe partial class NativeApi
 
         var name = keys[index];
         nint key = 0;
+
         try
         {
             if (NativeMethods.OpenOfflineKey(parent, name, out key) != 0)
@@ -189,7 +189,10 @@ internal sealed unsafe partial class NativeApi
 
             SetOfflineSystemMarker(key, keys, index + 1);
         }
-        finally { CloseOfflineKey(ref key); }
+        finally
+        {
+            CloseOfflineKey(ref key);
+        }
     }
 
     private static void CloseOfflineKey(ref nint key)
@@ -201,6 +204,5 @@ internal sealed unsafe partial class NativeApi
         }
     }
 
-    private static void CheckOfflineStatus(uint status, string operation)
-        => SiloException.CheckWin32(unchecked((int)status), operation);
+    private static void CheckOfflineStatus(uint status, string operation) => SiloException.CheckWin32(unchecked((int)status), operation);
 }

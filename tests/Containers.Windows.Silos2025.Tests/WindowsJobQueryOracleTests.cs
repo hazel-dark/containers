@@ -11,8 +11,7 @@ public sealed partial class WindowsJobQueryOracleTests
     {
         public Server2025FactAttribute()
         {
-            if (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build != 26100 ||
-                RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            if (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build != 26100 || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                 Skip = "Requires Server 2025 x64 with the Containers feature.";
         }
     }
@@ -21,8 +20,7 @@ public sealed partial class WindowsJobQueryOracleTests
     {
         public UnionVolumeFactAttribute()
         {
-            if (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build != 26100 ||
-                RuntimeInformation.ProcessArchitecture != Architecture.X64 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WC_SILO_TEST_SCRATCH")))
+            if (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build != 26100 || RuntimeInformation.ProcessArchitecture != Architecture.X64 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WC_SILO_TEST_SCRATCH")))
                 Skip = "Requires Server 2025 x64 with Containers and WC_SILO_TEST_SCRATCH on the test volume.";
         }
     }
@@ -30,18 +28,20 @@ public sealed partial class WindowsJobQueryOracleTests
     [UnionVolumeFact]
     public void FailedBindAfterMigrationRestoresTombstonesAndAllowsRetry()
     {
-        var root = Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable("WC_SILO_TEST_SCRATCH")!,
-            "wc-union-" + Guid.NewGuid().ToString("N"))).FullName;
+        var root = Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable("WC_SILO_TEST_SCRATCH")!, "wc-union-" + Guid.NewGuid().ToString("N"))).FullName;
         var scratch = Path.Combine(root, Guid.NewGuid().ToString("B"));
         var layer = Directory.CreateDirectory(Path.Combine(root, "layer")).FullName;
         Directory.CreateDirectory(Path.Combine(scratch, "Windows"));
         Directory.CreateDirectory(Path.Combine(scratch, "WcSandboxState"));
         File.WriteAllText(Path.Combine(layer, "marker"), "visible");
         File.WriteAllText(Path.Combine(layer, "removed"), "deleted in union");
+
         var config = Path.Combine(scratch, "Windows", "container_tombstones.json");
         WciLayer[] layers = [new WciLayer(Guid.NewGuid(), layer)];
+
         using var job = NativeApi.Instance.CreateJob();
         using var silo = WindowsSilo.ConfigureJob(job, new SiloDescription());
+
         try
         {
             SiloFileSystemNamespace.Setup(scratch, layers);
@@ -49,6 +49,7 @@ public sealed partial class WindowsJobQueryOracleTests
             File.Delete(Path.Combine(scratch, "removed"));
             SiloFileSystemNamespace.Cleanup(scratch);
             Assert.True(File.Exists(config));
+
             var missingBatch = new BindBatch(Path.Combine(root, "absent-batch"));
             var error = Assert.Throws<SiloException>(() => SiloFileSystemNamespace.Setup(scratch, layers, [missingBatch], job));
             Assert.Equal(2, error.Win32Error);
@@ -71,6 +72,7 @@ public sealed partial class WindowsJobQueryOracleTests
         using var job = NativeApi.Instance.CreateJob();
         using var silo = WindowsSilo.ConfigureJob(job, new SiloDescription());
         AssertFirstBoot(expected: true);
+
         var sessionResult = WcGetContainerServiceSessionId(job, out var nativeSession);
         if (sessionResult < 0)
             Assert.Equal(sessionResult, Assert.Throws<SiloException>(() => silo.ServiceSessionId).HResult);
