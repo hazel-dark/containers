@@ -234,6 +234,8 @@ public static unsafe partial class WcifsWorkspace
         return bytesReturned > record.Length ? fileCorrupt : CopyMarkerData(record.AsSpan(0, (int)bytesReturned), data, ref size);
     }
 
+    private static bool IsWciPlaceholderTag(uint tag) => tag is PInvoke.IO_REPARSE_TAG_WCI or PInvoke.IO_REPARSE_TAG_WCI_1 or PInvoke.IO_REPARSE_TAG_WCI_LINK or PInvoke.IO_REPARSE_TAG_WCI_LINK_1;
+
     private static int CopyMarkerData(ReadOnlySpan<byte> record, Span<byte> data, ref ushort size)
     {
         const int invalidTag = unchecked((int)0x800700A1);
@@ -247,7 +249,7 @@ public static unsafe partial class WcifsWorkspace
         var tag = BinaryPrimitives.ReadUInt32LittleEndian(record);
         if (tag == PInvoke.IO_REPARSE_TAG_WCI_TOMBSTONE)
             return keyDeleted;
-        if (tag is not (PInvoke.IO_REPARSE_TAG_WCI or PInvoke.IO_REPARSE_TAG_WCI_1 or PInvoke.IO_REPARSE_TAG_WCI_LINK or PInvoke.IO_REPARSE_TAG_WCI_LINK_1))
+        if (!IsWciPlaceholderTag(tag))
             return invalidTag;
 
         if (record.Length < ReparseHeaderSize + MarkerPayloadHeaderSize)

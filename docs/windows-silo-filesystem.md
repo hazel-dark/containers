@@ -10,6 +10,25 @@ In `Containers.Windows.Silos`, Windows Server 2019 (build 17763) uses a local im
 
 Windows Server 2022 and 2025 use the three exports from the system `wci.dll` and support the existing ordered lower-directory configuration. Both paths use `BfSetupFilter` to bind the silo-visible directory to the private view. The build-17763 entry points are on `WcifsWorkspace` and take an already-created silo job. [Workspace setup](../src/Containers.Windows.Silos/WcifsWorkspace.cs) · [Manifest and reopening](../src/Containers.Windows.Silos/WcifsWorkspace.Manifest.cs)
 
+### Collect files after the silo exits
+
+Keep the path returned by `CreateMapped`. Once all workers have exited and the silo job has closed, call `GetChangedFiles` on the host before reclaiming scratch. For example, a worker that edits `C:\NightRider\src\main.cs` produces an entry with that exact `MappedPath`. Read its final bytes through `SourcePath`.
+
+```csharp
+// Set up before launching the workers.
+string workspace = WcifsWorkspace.CreateMapped(job, @"C:\NightRider", @"D:\dat\overlays");
+
+// Run the workers and close the job. Then, on the host:
+foreach (var file in WcifsWorkspace.GetChangedFiles(workspace))
+{
+    Console.WriteLine(file.MappedPath);
+    using var contents = File.OpenRead(file.SourcePath);
+    // Consume the contents here.
+}
+```
+
+The result covers surviving creations, private copies, metadata changes, and rename destinations. A metadata-only change or rename can still use the original lower file for its bytes. A renamed directory contributes files under its final name, including inherited children. Deleted files, clean placeholders left by reads, and directories are omitted. File links are listed as entries and directory links are skipped. Keep the lower directories and scratch stable until the reads finish. A reopened workspace reports accumulated changes since creation. [Change collection](../src/Containers.Windows.Silos/WcifsWorkspace.Changes.cs)
+
 ## `FileSystemConfiguration`
 
 | Property | Default | Role and XML mapping |

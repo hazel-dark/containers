@@ -50,6 +50,68 @@ public sealed partial class WindowsViewTests
     [WindowsViewFact(false)]
     public void RepeatedCleanupPreservesLiveJobFileBinding() => CheckViews(checkNamespace: false, cleanupWhileChildIsRunning: true);
 
+    [WindowsViewFact(false)]
+    public void ClosedWorkspaceReportsSurvivingFilesWithMappedNamesAndReadableSources()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable(ScratchVariable)!, Guid.NewGuid().ToString("N")));
+        var parent = root.CreateSubdirectory("overlays");
+
+        try
+        {
+            var mapped = root.CreateSubdirectory("NightRider");
+            var second = root.CreateSubdirectory("second");
+            var old = mapped.CreateSubdirectory("old");
+            File.WriteAllText(Path.Join(old.FullName, "keep.txt"), "from lower");
+            File.WriteAllText(Path.Join(old.FullName, "gone.txt"), "deleted");
+            File.WriteAllText(Path.Join(second.CreateSubdirectory("old").FullName, "second.txt"), "from second");
+            File.WriteAllText(Path.Join(mapped.FullName, "read.txt"), "untouched");
+            File.WriteAllText(Path.Join(mapped.FullName, "edit.txt"), "original");
+            File.WriteAllText(Path.Join(mapped.FullName, "meta.txt"), "same bytes");
+
+            string workspace;
+            using (var job = NativeApi.Instance.CreateJob())
+            using (var silo = WindowsSilo.ConfigureJob(job, new SiloDescription { Job = new JobConfiguration { KillOnLastHandleClose = true } }))
+            {
+                workspace = WcifsWorkspace.CreateMapped(job, mapped.FullName, parent.FullName, second.FullName);
+
+                var script = $$"""
+                    $ErrorActionPreference = 'Stop'
+                    [Environment]::CurrentDirectory = {{Quote(mapped.FullName)}}
+                    [void][IO.File]::ReadAllText('read.txt')
+                    [IO.File]::WriteAllText('edit.txt', 'private')
+                    [IO.File]::WriteAllText('new.txt', 'created')
+                    [IO.File]::SetAttributes('new.txt', 'Hidden, System')
+                    [IO.File]::SetLastWriteTimeUtc('meta.txt', [datetime]'2010-01-01')
+                    [IO.Directory]::Move('old', 'moved')
+                    [IO.File]::Delete('moved\gone.txt')
+                    """;
+                var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                var shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+                using var child = silo.LaunchApplication($"\"{shell}\" -NoProfile -NonInteractive -EncodedCommand {encoded}");
+                Assert.Equal(WAIT_EVENT.WAIT_OBJECT_0, WaitForSingleObject(child, 60_000));
+                Assert.True(GetExitCodeProcess(child, out var exitCode));
+                Assert.Equal(0u, exitCode);
+            }
+
+            var files = WcifsWorkspace.GetChangedFiles(workspace).ToDictionary(file => file.MappedPath, file => File.ReadAllText(file.SourcePath));
+            Assert.Equal(5, files.Count);
+            Assert.Equal("private", files[Path.Join(mapped.FullName, "edit.txt")]);
+            Assert.Equal("created", files[Path.Join(mapped.FullName, "new.txt")]);
+            Assert.Equal("same bytes", files[Path.Join(mapped.FullName, "meta.txt")]);
+            Assert.Equal("from lower", files[Path.Join(mapped.FullName, @"moved\keep.txt")]);
+            Assert.Equal("from second", files[Path.Join(mapped.FullName, @"moved\second.txt")]);
+            Assert.Equal("original", File.ReadAllText(Path.Join(mapped.FullName, "edit.txt")));
+        }
+        finally
+        {
+            // Remove the Files junctions while their lower directories still exist.
+            foreach (var workspace in parent.EnumerateDirectories())
+                WcifsWorkspace.RemovePackages(workspace.FullName);
+
+            root.Delete(recursive: true);
+        }
+    }
+
     private static void CheckViews(bool checkNamespace, bool cleanupWhileChildIsRunning = false)
     {
         Assert.True(OperatingSystem.IsWindowsVersionAtLeast(10, 0, SiloPlatform.MinimumBuild) && RuntimeInformation.ProcessArchitecture == Architecture.X64,

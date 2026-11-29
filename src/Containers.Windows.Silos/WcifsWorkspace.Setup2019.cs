@@ -168,6 +168,7 @@ public static unsafe partial class WcifsWorkspace
             {
                 var size = (uint)message.Length;
                 uint returned;
+
                 var result = PInvoke.FilterSendMessage(port, buffer, size, buffer, size, &returned).Value;
                 if (result != 0)
                     return result;

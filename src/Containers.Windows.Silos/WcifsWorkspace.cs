@@ -1,5 +1,7 @@
 // BuildXL ConfigureWciFilter, (c) Microsoft Corporation, MIT. See THIRD-PARTY-NOTICES.txt.
 
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -150,8 +152,7 @@ public static unsafe partial class WcifsWorkspace
             do
             {
                 hr = SetupFilter2019(job, view, paths[0], layerIds[0]);
-            }
-            while (hr != 0 && ++attempt < SetupAttempts);
+            } while (hr != 0 && ++attempt < SetupAttempts);
         }
 
         if (hr != 0)
@@ -174,8 +175,7 @@ public static unsafe partial class WcifsWorkspace
             do
             {
                 hr = WciSetupFilter(job, SparseHard, view, descriptors, (uint)layers.Length, Inner);
-            }
-            while (hr != 0 && ++attempt < SetupAttempts);
+            } while (hr != 0 && ++attempt < SetupAttempts);
 
             return hr;
         }
@@ -191,13 +191,29 @@ public static unsafe partial class WcifsWorkspace
     {
         ArgumentNullException.ThrowIfNull(siloJob);
 
-        if ((!UsesNativeWci && !WcifsPlatform.UseManagedWorkspaceWci) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            throw new PlatformNotSupportedException($"Mapped workspaces require {WcifsPlatform.WorkspaceBuilds} and an x64 process.");
+        RequireWorkspacePlatform();
 
         if (siloJob.IsInvalid || siloJob.IsClosed)
-            throw new ArgumentException("An open silo job handle is required.", nameof(siloJob));
+            ThrowNotOpen();
 
         return JobSafeHandle.Borrow(siloJob);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [DoesNotReturn]
+        static void ThrowNotOpen() => throw new ArgumentException("The silo job handle is not open.", nameof(siloJob));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void RequireWorkspacePlatform()
+    {
+        if ((!UsesNativeWci && !WcifsPlatform.UseManagedWorkspaceWci) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            Throw();
+
+        return;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [DoesNotReturn]
+        static void Throw() => throw new PlatformNotSupportedException($"Mapped workspaces require {WcifsPlatform.WorkspaceBuilds} and an x64 process.");
     }
 
     private static string GetDirectory(string path)
@@ -237,7 +253,13 @@ public static unsafe partial class WcifsWorkspace
     private static void ThrowForFailure(int hr, string operation)
     {
         if (hr != 0)
-            throw new COMException($"{operation} returned 0x{hr:X8}.", hr);
+            Throw(hr, operation);
+
+        return;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [DoesNotReturn]
+        static void Throw(int hr, string operation) => throw new COMException($"{operation} returned 0x{hr:X8}.", hr);
     }
 
     [LibraryImport("wci.dll", StringMarshalling = StringMarshalling.Utf16)]

@@ -45,7 +45,7 @@ public static partial class WcifsWorkspace
 
     private static void PublishManifest(string scratch) => File.Move(Path.Combine(scratch, PendingManifestName), Path.Combine(scratch, ManifestName));
 
-    private static void RemovePackages(string scratch)
+    internal static void RemovePackages(string scratch)
     {
         var packages = Path.Combine(scratch, PackagesName);
         if (!Directory.Exists(packages))
