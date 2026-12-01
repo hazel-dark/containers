@@ -68,13 +68,16 @@ public static unsafe partial class WcifsWorkspace
     {
         file = default;
 
-        // GetDirectory and Path.Combine supply an absolute drive path ending in the view name.
-        // Require ordinary components before opening against the resolved local volume device.
+        // Resolve the ordinary scratch parent before opening the marker without following
+        // reparse points. The host may have mounted its volume at a directory.
+        const string prefix = @"\\?\Volume";
+
         var path = view.AsSpan();
-        if (path.Length <= 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\')
+        var separator = prefix.Length + 38; // braced volume GUID
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || path.Length <= separator + 1 || path[separator] != '\\' || !Guid.TryParseExact(path[prefix.Length..separator], "B", out _))
             return MarkerInvalidArgument;
 
-        var relative = path[3..];
+        var relative = path[(separator + 1)..];
         foreach (var range in relative.Split('\\'))
         {
             var component = relative[range];
@@ -88,7 +91,7 @@ public static unsafe partial class WcifsWorkspace
             }
         }
 
-        var hr = GetMarkerDevicePath(path[..2], path[2..], out var nativePath);
+        var hr = GetMarkerDevicePath(path[4..separator], path[separator..], out var nativePath);
         if (hr < 0)
             return hr;
 
@@ -125,7 +128,7 @@ public static unsafe partial class WcifsWorkspace
         const int nameTooLong = unchecked((int)0x800700CE);
         nativePath = string.Empty;
 
-        Span<char> deviceName = stackalloc char[3];
+        Span<char> deviceName = stackalloc char[device.Length + 1];
         device.CopyTo(deviceName);
         deviceName[^1] = '\0';
 

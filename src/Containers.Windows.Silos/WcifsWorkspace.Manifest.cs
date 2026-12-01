@@ -28,7 +28,7 @@ public static partial class WcifsWorkspace
             CreateDirectoryExclusive(package);
 
             var alias = Path.Combine(package, "Files");
-            CreateLayerJunction(alias, paths[i]);
+            SetLayerJunction(alias, paths[i], create: true);
 
             var lowerId = DirectoryIdentity(paths[i], followReparse: true);
             if (DirectoryIdentity(alias, followReparse: true) != lowerId)
@@ -39,6 +39,11 @@ public static partial class WcifsWorkspace
 
         var manifest = new MappedWorkspaceManifest(ManifestVersion, false, scratch, DirectoryIdentity(scratch), DirectoryIdentity(view, expectedTag: null), DirectoryIdentity(packages), layers);
         using var file = new FileStream(Path.Combine(scratch, PendingManifestName), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        WriteManifest(file, manifest);
+    }
+
+    private static void WriteManifest(FileStream file, MappedWorkspaceManifest manifest)
+    {
         JsonSerializer.Serialize(file, manifest, WcifsMappedWorkspaceJson.Default.MappedWorkspaceManifest);
         file.Flush(flushToDisk: true);
     }
@@ -63,7 +68,7 @@ public static partial class WcifsWorkspace
         Directory.Delete(packages);
     }
 
-    private static MappedWorkspaceManifest ReadMappedWorkspace(string workspace, string view)
+    private static MappedWorkspaceManifest ReadMappedWorkspace(string workspace, string view, string[]? restoreLowers = null)
     {
         var workspaceId = DirectoryIdentity(workspace);
         var manifestPath = Path.Combine(workspace, ManifestName);
@@ -79,14 +84,17 @@ public static partial class WcifsWorkspace
             throw new InvalidDataException($"Invalid WCIFS workspace manifest '{manifestPath}'.", ex);
         }
 
-        if (manifest is null || manifest.Version != ManifestVersion || manifest.Scoped || !PathEquals(manifest.WorkspacePath, workspace) || manifest.WorkspaceId != workspaceId || manifest.Layers == null! || manifest.Layers.Length is 0 or 2)
+        if (manifest is null || manifest.Version != ManifestVersion || manifest.Scoped || string.IsNullOrWhiteSpace(manifest.WorkspacePath) || (restoreLowers is null && !PathEquals(manifest.WorkspacePath, workspace)) || manifest.WorkspaceId != workspaceId || manifest.Layers == null! || manifest.Layers.Length is 0 or 2)
             throw new InvalidDataException($"The WCIFS workspace manifest does not match '{workspace}'.");
 
         RequireSupportedLayers(manifest.Layers.Length);
         CheckIdentity(view, manifest.ViewId, expectedTag: null);
         CheckIdentity(Path.Combine(workspace, PackagesName), manifest.PackagesId);
 
-        var supplemental = Path.Combine(workspace, SupplementalName);
+        var supplemental = Path.Combine(manifest.WorkspacePath, SupplementalName);
+        if (restoreLowers is not null && restoreLowers.Length != (manifest.Layers.Length == 1 ? 1 : manifest.Layers.Length - 1))
+            throw new InvalidDataException("The destination lower layer count differs from the checkpoint.");
+
         var ids = new HashSet<Guid>();
         for (var i = 0; i < manifest.Layers.Length; i++)
         {
@@ -95,18 +103,27 @@ public static partial class WcifsWorkspace
             if (layer == null! || string.IsNullOrWhiteSpace(layer.Path) || layer.LayerId == Guid.Empty || !ids.Add(layer.LayerId) || isSupplemental != PathEquals(layer.Path, supplemental) || layer.FilesId.HasValue)
                 throw new InvalidDataException($"Invalid WCIFS layer {i} in '{manifestPath}'.");
 
-            var lower = GetDirectory(layer.Path);
-            if (!PathEquals(layer.Path, lower))
-                throw new InvalidDataException($"Layer {i} is not an absolute normalized path in '{manifestPath}'.");
+            // Consult only the caller's equivalent local lowers on restore. The supplemental
+            // directory travels on the checkpoint volume together with the writable view.
+            var lower = isSupplemental ? Path.Combine(workspace, SupplementalName) : restoreLowers?[i] ?? GetDirectory(layer.Path);
+            if (!isSupplemental && !PathEquals(layer.Path, lower))
+                throw new InvalidDataException($"Layer {i} does not match the expected path in '{manifestPath}'.");
 
-            CheckIdentity(lower, layer.LowerId, followReparse: !isSupplemental);
+            if (restoreLowers is null || isSupplemental)
+                CheckIdentity(lower, layer.LowerId, followReparse: !isSupplemental);
+            else
+                layer.LowerId = DirectoryIdentity(lower, followReparse: true);
 
             var package = PackagePath(workspace, i, layer.LayerId);
             CheckIdentity(package, layer.PackageId);
 
             var alias = Path.Combine(package, "Files");
             CheckIdentity(alias, layer.AliasId, expectedTag: PInvoke.IO_REPARSE_TAG_MOUNT_POINT);
-            CheckIdentity(alias, layer.LowerId, followReparse: true);
+
+            // A relocated internal junction can still name the old mount. RestoreMapped
+            // retargets it after every ID and the WCIFS root marker have been validated.
+            if (!isSupplemental || PathEquals(layer.Path, lower))
+                CheckIdentity(alias, layer.LowerId, followReparse: true);
         }
 
         CheckRootMarker(view, manifest.Layers[0].LayerId);

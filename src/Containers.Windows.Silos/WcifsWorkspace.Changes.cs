@@ -28,9 +28,17 @@ public static partial class WcifsWorkspace
         RequireWorkspacePlatform();
 
         var workspace = GetDirectory(workspaceDirectory);
-        var view = Path.Combine(workspace, ViewName);
-        var manifest = ReadMappedWorkspace(workspace, view);
+        var manifest = ReadMappedWorkspace(workspace, Path.Combine(workspace, ViewName));
         var files = new List<WcifsChangedFile>();
+        VisitChangedFiles(manifest, (file, _) => files.Add(file));
+        return files;
+    }
+
+    // metadataPath is the physical private entry when it supplies file metadata. An
+    // untouched lower child of a renamed directory can have just a clean read placeholder.
+    private static void VisitChangedFiles(MappedWorkspaceManifest manifest, Action<WcifsChangedFile, string?> visit)
+    {
+        var view = Path.Combine(manifest.WorkspacePath, ViewName);
         var pending = new Stack<ChangeDirectory>();
         pending.Push(new ChangeDirectory(new DirectoryInfo(@"\\?\" + view), manifest.Layers[0].Path, false, []));
 
@@ -62,7 +70,8 @@ public static partial class WcifsWorkspace
                     else if (directory.IncludeAll || !marker.IsPlaceholder || (marker.Flags & Modified) != 0)
                     {
                         var source = marker.IsPlaceholder ? GetLowerFile(manifest.Layers, marker) : entry.FullName;
-                        files.Add(new WcifsChangedFile(mapped, source));
+                        var privateMetadata = !marker.IsPlaceholder || (marker.Flags & Modified) != 0;
+                        visit(new WcifsChangedFile(mapped, source), privateMetadata ? entry.FullName : null);
                     }
                 }
             }
@@ -78,13 +87,11 @@ public static partial class WcifsWorkspace
                 var winner = group.First();
                 var mapped = Path.Join(directory.MappedPath, winner.Name);
                 if (winner is FileInfo)
-                    files.Add(new WcifsChangedFile(mapped, winner.FullName));
+                    visit(new WcifsChangedFile(mapped, winner.FullName), null);
                 else if ((winner.Attributes & FileAttributes.ReparsePoint) == 0)
                     pending.Push(new ChangeDirectory(null, mapped, true, group.OfType<DirectoryInfo>().Where(child => (child.Attributes & FileAttributes.ReparsePoint) == 0).ToList()));
             }
         }
-
-        return files;
     }
 
     private sealed record ChangeDirectory(DirectoryInfo? Upper, string MappedPath, bool IncludeAll, IReadOnlyList<DirectoryInfo> Lowers);

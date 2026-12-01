@@ -77,7 +77,7 @@ public static unsafe partial class WcifsWorkspace
             PrepareMappedWorkspace(scratch, view, paths, layerIds);
 
             var root = new WcifsRootMarker { LayerId = layerIds[0] };
-            var markerResult = UsesNativeWci ? WciSetReparsePointData(view, in root, (ushort)sizeof(WcifsRootMarker)) : SetRootMarker2019(view, layerIds[0]);
+            var markerResult = UsesNativeWci ? WciSetReparsePointData(view, in root, (ushort)sizeof(WcifsRootMarker)) : SetRootMarker2019(Path.Combine(FinalDirectoryPath(scratch), ViewName), layerIds[0]);
             ThrowForFailure(markerResult, "WciSetReparsePointData");
             RegisterWorkspace(job, view, paths, layerIds);
             registered = true;
@@ -204,7 +204,7 @@ public static unsafe partial class WcifsWorkspace
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void RequireWorkspacePlatform()
+    internal static void RequireWorkspacePlatform()
     {
         if ((!UsesNativeWci && !WcifsPlatform.UseManagedWorkspaceWci) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             Throw();
@@ -216,7 +216,7 @@ public static unsafe partial class WcifsWorkspace
         static void Throw() => throw new PlatformNotSupportedException($"Mapped workspaces require {WcifsPlatform.WorkspaceBuilds} and an x64 process.");
     }
 
-    private static string GetDirectory(string path)
+    internal static string GetDirectory(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!Path.IsPathFullyQualified(path) || path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':')

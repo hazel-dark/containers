@@ -46,6 +46,11 @@ public static unsafe partial class WcifsWorkspace
         if ((attributes.FileAttributes & (uint)FileAttributes.Directory) == 0 || (expectedTag is uint tag && attributes.ReparseTag != tag))
             throw new InvalidDataException($"The WCIFS workspace directory '{path}' has unexpected attributes.");
 
+        return FileIdentity(file, path);
+    }
+
+    private static WcifsWorkspaceEntryId FileIdentity(SafeFileHandle file, string path)
+    {
         FILE_ID_INFO info;
         if (!PInvoke.GetFileInformationByHandleEx(new HANDLE(file.DangerousGetHandle()), FILE_INFO_BY_HANDLE_CLASS.FileIdInfo, &info, (uint)sizeof(FILE_ID_INFO)))
             throw WorkspaceWin32Error("FileIdInfo", path);
@@ -73,7 +78,7 @@ public static unsafe partial class WcifsWorkspace
 
     private static Win32Exception WorkspaceWin32Error(string operation, string path) => new Win32Exception(Marshal.GetLastPInvokeError(), $"{operation} failed for '{path}'.");
 
-    private static void CreateDirectoryExclusive(string path)
+    internal static void CreateDirectoryExclusive(string path)
     {
         fixed (char* name = path)
         {
@@ -102,7 +107,7 @@ public static unsafe partial class WcifsWorkspace
         }
     }
 
-    private static void CreateLayerJunction(string alias, string target)
+    private static void SetLayerJunction(string alias, string target, bool create)
     {
         // ntifs.h REPARSE_DATA_BUFFER, MountPointReparseBuffer. Offsets are bytes
         // relative to PathBuffer. Include each name's terminating UTF-16 NUL.
@@ -126,7 +131,8 @@ public static unsafe partial class WcifsWorkspace
         MemoryMarshal.AsBytes(substitute.AsSpan()).CopyTo(buffer.AsSpan(outerHeader + mountHeader));
         MemoryMarshal.AsBytes(target.AsSpan()).CopyTo(buffer.AsSpan(outerHeader + mountHeader + printOffset));
 
-        CreateDirectoryExclusive(alias);
+        if (create)
+            CreateDirectoryExclusive(alias);
 
         using var file = OpenWorkspaceEntry(alias, (uint)FILE_ACCESS_RIGHTS.FILE_GENERIC_WRITE, followReparse: false);
         fixed (byte* data = buffer)

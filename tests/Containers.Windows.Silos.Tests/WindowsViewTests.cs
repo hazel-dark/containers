@@ -30,10 +30,11 @@ public sealed partial class WindowsViewTests
 
     private sealed class WindowsViewFactAttribute : FactAttribute
     {
-        public WindowsViewFactAttribute(bool checkNamespace)
+        public WindowsViewFactAttribute(bool checkNamespace, bool scratchDisk = false)
         {
-            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, SiloPlatform.MinimumBuild) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-                Skip = $"Requires a Windows x64 test host at build {SiloPlatform.MinimumBuild} or later.";
+            var supportedBuild = OperatingSystem.IsWindowsVersionAtLeast(10, 0, SiloPlatform.MinimumBuild) || (scratchDisk && WcifsPlatform.UseManagedWorkspaceWci);
+            if (!supportedBuild || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+                Skip = scratchDisk ? $"Requires {WcifsPlatform.WorkspaceBuilds} and an x64 process." : $"Requires a Windows x64 test host at build {SiloPlatform.MinimumBuild} or later.";
             else if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(ScratchVariable)))
                 Skip = "Set WC_SILO_TEST_SCRATCH to an existing directory on the Windows test volume.";
             else if (checkNamespace && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(NamespaceVariable)) && Process.GetCurrentProcess().SessionId != 0)
@@ -49,6 +50,78 @@ public sealed partial class WindowsViewTests
 
     [WindowsViewFact(false)]
     public void RepeatedCleanupPreservesLiveJobFileBinding() => CheckViews(checkNamespace: false, cleanupWhileChildIsRunning: true);
+
+    [WindowsViewFact(false, scratchDisk: true)]
+    public async Task CopiedScratchDisksMountIndependentlyAndPreserveTheCheckpoint()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable(ScratchVariable)!, Guid.NewGuid().ToString("N")));
+        var mounts = root.CreateSubdirectory("mounts").FullName;
+        var image = Path.Combine(root.FullName, "checkpoint.vhdx");
+        var firstCopy = Path.Combine(root.FullName, "copy-1.vhdx");
+        var secondCopy = Path.Combine(root.FullName, "copy-2.vhdx");
+
+        try
+        {
+            using (var initial = WcifsScratchDisk.Create(image, mounts, 256L << 20))
+                File.WriteAllText(Path.Combine(initial.MountPath, "output"), "first job");
+
+            // A failed creation must preserve the existing image and release its mount directory.
+            Assert.Throws<System.ComponentModel.Win32Exception>(() => WcifsScratchDisk.Create(image, mounts, 256L << 20));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(mounts));
+            File.Copy(image, firstCopy);
+            File.Copy(image, secondCopy);
+
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstOpen = OpenCopy(firstCopy);
+            var secondOpen = OpenCopy(secondCopy);
+            start.SetResult();
+
+            try
+            {
+                var mounted = await Task.WhenAll(firstOpen, secondOpen);
+                var first = mounted[0];
+                var second = mounted[1];
+                Assert.NotEqual(first.MountPath, second.MountPath);
+
+                var output = Path.Combine(first.MountPath, "output");
+                var forkedOutput = Path.Combine(second.MountPath, "output");
+                Assert.Equal("first job", File.ReadAllText(forkedOutput));
+                File.WriteAllText(forkedOutput, "next job");
+                second.Dispose();
+                Assert.Equal("first job", File.ReadAllText(output));
+            }
+            finally
+            {
+                // Task.WhenAll waits for both opens, even if one fails.
+                using var first = firstOpen.IsCompletedSuccessfully ? await firstOpen : null;
+                using var second = secondOpen.IsCompletedSuccessfully ? await secondOpen : null;
+            }
+
+            Assert.Empty(Directory.EnumerateFileSystemEntries(mounts));
+
+            using (var reopened = WcifsScratchDisk.Open(secondCopy, mounts))
+                Assert.Equal("next job", File.ReadAllText(Path.Combine(reopened.MountPath, "output")));
+            using (var checkpoint = WcifsScratchDisk.Open(image, mounts))
+                Assert.Equal("first job", File.ReadAllText(Path.Combine(checkpoint.MountPath, "output")));
+
+            Assert.Empty(Directory.EnumerateFileSystemEntries(mounts));
+
+            async Task<WcifsScratchDisk> OpenCopy(string copy)
+            {
+                await start.Task.ConfigureAwait(false);
+                return WcifsScratchDisk.Open(copy, mounts);
+            }
+        }
+        finally
+        {
+            // Never recurse through an attachment left behind by a failed test.
+            File.Delete(secondCopy);
+            File.Delete(firstCopy);
+            File.Delete(image);
+            Directory.Delete(mounts);
+            root.Delete();
+        }
+    }
 
     [WindowsViewFact(false)]
     public void ClosedWorkspaceReportsSurvivingFilesWithMappedNamesAndReadableSources()
@@ -85,12 +158,7 @@ public sealed partial class WindowsViewTests
                     [IO.Directory]::Move('old', 'moved')
                     [IO.File]::Delete('moved\gone.txt')
                     """;
-                var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-                var shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-                using var child = silo.LaunchApplication($"\"{shell}\" -NoProfile -NonInteractive -EncodedCommand {encoded}");
-                Assert.Equal(WAIT_EVENT.WAIT_OBJECT_0, WaitForSingleObject(child, 60_000));
-                Assert.True(GetExitCodeProcess(child, out var exitCode));
-                Assert.Equal(0u, exitCode);
+                RunWorkspaceScript(silo, script);
             }
 
             var files = WcifsWorkspace.GetChangedFiles(workspace).ToDictionary(file => file.MappedPath, file => File.ReadAllText(file.SourcePath));
@@ -101,6 +169,37 @@ public sealed partial class WindowsViewTests
             Assert.Equal("from lower", files[Path.Join(mapped.FullName, @"moved\keep.txt")]);
             Assert.Equal("from second", files[Path.Join(mapped.FullName, @"moved\second.txt")]);
             Assert.Equal("original", File.ReadAllText(Path.Join(mapped.FullName, "edit.txt")));
+
+            var relocated = Path.Combine(parent.FullName, "restored");
+            Directory.Move(workspace, relocated);
+            Assert.Throws<InvalidDataException>(() => WcifsWorkspace.GetChangedFiles(relocated));
+            Assert.Throws<InvalidDataException>(() => WcifsWorkspace.RestoreMapped(relocated, second.FullName, mapped.FullName));
+            WcifsWorkspace.RestoreMapped(relocated, mapped.FullName, second.FullName);
+
+            var baseline = WcifsWorkspace.CaptureChangeBaseline(relocated);
+            Assert.Empty(WcifsWorkspace.GetChangedFiles(relocated, baseline));
+            using (var job = NativeApi.Instance.CreateJob())
+            using (var silo = WindowsSilo.ConfigureJob(job, new SiloDescription { Job = new JobConfiguration { KillOnLastHandleClose = true } }))
+            {
+                WcifsWorkspace.OpenMapped(job, relocated);
+                RunWorkspaceScript(silo, $$"""
+                    $ErrorActionPreference = 'Stop'
+                    [Environment]::CurrentDirectory = {{Quote(mapped.FullName)}}
+                    [void][IO.File]::ReadAllText('moved\second.txt')
+                    $time = [IO.File]::GetLastWriteTimeUtc('edit.txt')
+                    [IO.File]::WriteAllText('edit.txt', 'changed')
+                    [IO.File]::SetLastWriteTimeUtc('edit.txt', $time)
+                    [IO.File]::SetLastWriteTimeUtc('meta.txt', [datetime]'2012-01-01')
+                    [IO.File]::Delete('new.txt')
+                    [IO.File]::WriteAllText('result.log', 'second job')
+                    """);
+            }
+
+            var outputs = WcifsWorkspace.GetChangedFiles(relocated, baseline).ToDictionary(file => file.MappedPath, file => File.ReadAllText(file.SourcePath));
+            Assert.Equal(3, outputs.Count);
+            Assert.Equal("changed", outputs[Path.Join(mapped.FullName, "edit.txt")]);
+            Assert.Equal("same bytes", outputs[Path.Join(mapped.FullName, "meta.txt")]);
+            Assert.Equal("second job", outputs[Path.Join(mapped.FullName, "result.log")]);
         }
         finally
         {
@@ -110,6 +209,16 @@ public sealed partial class WindowsViewTests
 
             root.Delete(recursive: true);
         }
+    }
+
+    private static void RunWorkspaceScript(WindowsSilo silo, string script)
+    {
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        var shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        using var child = silo.LaunchApplication($"\"{shell}\" -NoProfile -NonInteractive -EncodedCommand {encoded}");
+        Assert.Equal(WAIT_EVENT.WAIT_OBJECT_0, WaitForSingleObject(child, 60_000));
+        Assert.True(GetExitCodeProcess(child, out var exitCode));
+        Assert.Equal(0u, exitCode);
     }
 
     private static void CheckViews(bool checkNamespace, bool cleanupWhileChildIsRunning = false)

@@ -64,6 +64,23 @@ public sealed class NativeContractTests
         Assert.Equal(typeof(uint), method.GetParameters()[5].ParameterType);
     }
 
+    [Fact]
+    public void ScratchDiskAssemblyDoesNotImportHostComputeApis()
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+        var imports = typeof(WcifsScratchDisk).Assembly.GetTypes().SelectMany(type => type.GetMethods(flags)).Select(method => method.GetCustomAttribute<DllImportAttribute>()).OfType<DllImportAttribute>();
+
+        var hostComputeImports = imports.Where(import =>
+        {
+            var library = Path.GetFileNameWithoutExtension(import.Value.Replace('\\', '/'));
+            return string.Equals(library, "computestorage", StringComparison.OrdinalIgnoreCase) || string.Equals(library, "computecore", StringComparison.OrdinalIgnoreCase) ||
+                import.EntryPoint?.StartsWith("Hcs", StringComparison.OrdinalIgnoreCase) == true;
+        });
+
+        Assert.Empty(hostComputeImports.Select(import => $"{import.Value}!{import.EntryPoint}"));
+    }
+
     [Theory]
     [InlineData(false, 4, 0, SiloTerminationReason.NormalExit)]
     [InlineData(true, 4, unchecked((int)0x80000031), null)]

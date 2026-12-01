@@ -29,6 +29,58 @@ foreach (var file in WcifsWorkspace.GetChangedFiles(workspace))
 
 The result covers surviving creations, private copies, metadata changes, and rename destinations. A metadata-only change or rename can still use the original lower file for its bytes. A renamed directory contributes files under its final name, including inherited children. Deleted files, clean placeholders left by reads, and directories are omitted. File links are listed as entries and directory links are skipped. Keep the lower directories and scratch stable until the reads finish. A reopened workspace reports accumulated changes since creation. [Change collection](../src/Containers.Windows.Silos/WcifsWorkspace.Changes.cs)
 
+### Resume a checkpoint on another VM and collect one job’s uploads
+
+An elevated C# service can create a dynamically expanding NTFS VHDX for each job with `WcifsScratchDisk.Create`. Supply a new image filename and an existing mount parent on local NTFS. Each attachment gets a unique child directory such as `D:\dat\mounts\vhdx-<guid>`. The service uses Windows Virtual Disk, disk-control and Mount Manager APIs and the system NTFS formatter. This runs in-process with the Containers feature disabled. The disk attaches with drive-letter assignment suppressed. [Scratch disk implementation](../src/Containers.Windows.Silos/WcifsScratchDisk.cs) · [Partitioning, formatting and volume discovery](../src/Containers.Windows.Silos/WcifsScratchDisk.Volume.cs)
+
+```csharp
+string mountParent = Directory.CreateDirectory(@"D:\dat\mounts").FullName;
+string images = Directory.CreateDirectory(@"D:\dat\images").FullName;
+string imagePath = Path.Combine(images, $"{jobId}.vhdx");
+string checkpointWorkspace;
+using (var disk = WcifsScratchDisk.Create(imagePath, mountParent, maximumSizeBytes: 20L << 30))
+{
+    string workspace = WcifsWorkspace.CreateMapped(job, @"C:\NightRider", disk.MountPath);
+    checkpointWorkspace = Path.GetRelativePath(disk.MountPath, workspace);
+    // Run and close the job, then consume GetChangedFiles(workspace) while mounted.
+}
+// The disk is detached. Save imagePath, checkpointWorkspace, and the immutable base version.
+```
+
+Each new image gets a GPT, a 128 MiB Microsoft reserved partition and an NTFS data partition. Opening a checkpoint locates its existing data partition and preserves the NTFS filesystem. Volume discovery matches the attached virtual disk’s device number and the partition offset. Server 2019 can leave a second copy offline because both copies have the same disk identifier. When an online disk with the matching identifier is present, the service assigns fresh GPT disk and partition identifiers (or an MBR disk signature) to the private copy. NTFS file identifiers used by the workspace manifest remain valid.
+
+On stock Windows Server 2019 (17763.3650) and 2022 (20348.587) Datacenter Desktop Experience VMs, the Containers feature was disabled and the WCIFS and Bind Filter drivers were present. On each VM, the service mounted 28 private VHDXs simultaneously with the drive-letter list unchanged. It also ran a first silo job, opened two copies of its checkpoint, and collected each subsequent job’s output under its original mapped path.
+
+On Windows Server 2019, 2022 and 2025, the two `ComputeStorage.dll` exports used by the earlier implementation perform disk preparation and volume discovery. In the inspected binaries, `HcsFormatWritableLayerVhd` initializes GPT, calls `fmifs!FormatEx2` for NTFS, and creates a hidden, system, SYSTEM-only `WcSandboxState` directory. `HcsGetLayerVhdMountPath` resolves the attached VHD to its volume path. The C# scratch API uses the system `fmifs!FormatEx` export for quick formatting and leaves the HCS-specific directory out. WCIFS mapping still uses the filesystem components described above. [Microsoft’s format contract](https://learn.microsoft.com/en-us/virtualization/api/hcs/reference/hcsformatwritablelayervhd) · [Microsoft’s volume-path contract](https://learn.microsoft.com/en-us/virtualization/api/hcs/reference/hcsgetlayervhdmountpath)
+
+For concurrent jobs starting from the same checkpoint, fetch a private writable copy of the **detached** VHDX for each job. The mount directory can differ on every execution.
+
+On the destination VM, provision the same version of `C:\NightRider` and any additional lowers at their original absolute paths, in their original order. Call `RestoreMapped` before opening the job. Restore checks the NTFS identities of the workspace, writable view, and layer packages on the mounted image. It retains the WCIFS layer GUIDs and records the destination lower identities. The caller establishes base equivalence through its image version or digest. A file-by-file copy of the workspace does not preserve the NTFS identities required for restore.
+
+```csharp
+// checkpointWorkspace is the relative path saved alongside the VHDX.
+using var disk = WcifsScratchDisk.Open(privateImagePath, mountParent);
+string workspace = Path.Combine(disk.MountPath, checkpointWorkspace);
+WcifsWorkspace.RestoreMapped(workspace, @"C:\NightRider");
+var before = WcifsWorkspace.CaptureChangeBaseline(workspace);
+WcifsWorkspace.OpenMapped(freshJob, workspace);
+
+// Run workers and close the job. Keep the private VHDX mounted throughout upload.
+foreach (var file in WcifsWorkspace.GetChangedFiles(workspace, before))
+{
+    // This example uploads regular files. A file link needs its own archival policy.
+    if ((File.GetAttributes(file.SourcePath) & FileAttributes.ReparsePoint) != 0)
+        continue;
+
+    using var contents = File.OpenRead(file.SourcePath);
+    await UploadJobFileAsync(jobId, file.MappedPath, contents);
+}
+```
+
+`UploadJobFileAsync` represents the farm’s uploader. Use `MappedPath` as the original filename in the job’s S3 index and read the payload from `SourcePath`. For the first job on a newly created workspace, the one-argument `GetChangedFiles(workspace)` already gives that job’s outputs. For a resumed job, capture the in-memory baseline on its private mount before launching workers. Comparison includes new paths, edits to previous outputs, and metadata changes. Clean reads, unchanged outputs, and deleted paths produce no upload. The comparison reads and hashes previously materialized regular files and uses the immutable lowers for inherited data.
+
+Once uploads finish, dispose the scratch disk and save its VHDX as the next checkpoint. The saved disk retains the full namespace, including tombstones and empty directories. For later cumulative log analysis, restore a private copy and use the one-argument `GetChangedFiles`.
+
 ## `FileSystemConfiguration`
 
 | Property | Default | Role and XML mapping |
